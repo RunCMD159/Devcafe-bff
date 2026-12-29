@@ -97,7 +97,7 @@ tasks:
     depends_on: [T-005]
     owns: ["docs/praesentation/quellen.md", "docs/praesentation/glossar.md"]
     model_hint: sonnet
-    status: doing
+    status: done
     notes: >-
       RFC 10017 (vor allem Abschnitte 5.1.4, 6.1 bis 6.3 und 7), RFC 9700 und RFC 8252 im Wortlaut lesen, dazu passende
       OWASP Cheat Sheets und die Curity-Beschreibung des Token-Handler-Patterns. Abschnitt 6.1.3 von RFC 10017 lag bisher nur
