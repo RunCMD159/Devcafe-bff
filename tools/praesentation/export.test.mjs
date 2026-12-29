@@ -1,31 +1,40 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { exportiere, pruefeBrowser, starteBrowser } from './export.mjs';
 
-const QUELLE = path.join(import.meta.dirname, 'testquellen/durchstich');
+const testquelle = (name) => path.join(import.meta.dirname, 'testquellen', name);
+const SKRIPT = path.join(import.meta.dirname, 'export.mjs');
 const A4_PUNKTE = { breite: 595, hoehe: 842 };
 const A4_INHALT_PX = Math.round(((210 - 2 * 15) / 25.4) * 96);
 const MIN_SCHRIFT_PT = 8;
 
+// Ein Browser für die ganze Datei: Jeder Start kostet auf schwachen Rechnern Sekunden.
+let browser;
+let arbeit;
+
+before(async () => {
+  arbeit = await mkdtemp(path.join(tmpdir(), 'praesentation-test-'));
+  browser = await starteBrowser();
+});
+
+after(async () => {
+  await browser?.close();
+  if (arbeit) await rm(arbeit, { recursive: true, force: true });
+});
+
 describe('Export des Durchstichs', () => {
-  let browser;
   let ziel;
   let html;
 
   before(async () => {
-    ziel = await mkdtemp(path.join(tmpdir(), 'praesentation-'));
-    browser = await starteBrowser();
-    await exportiere({ quelle: QUELLE, ziel, browser });
+    ziel = path.join(arbeit, 'durchstich');
+    await exportiere({ quelle: testquelle('durchstich'), ziel, browser, druckBehalten: true });
     html = await readFile(path.join(ziel, 'login.html'), 'utf8');
-  });
-
-  after(async () => {
-    await browser?.close();
-    if (ziel) await rm(ziel, { recursive: true, force: true });
   });
 
   it('REQ-021: wandelt ein Kapitel in eine deutsche HTML-Seite mit Titel um', () => {
@@ -86,5 +95,176 @@ describe('Prüfung des Browsers', () => {
 
   it('NFR-002: lehnt eine Plattform ohne hinterlegte Prüfsumme ab', async () => {
     await assert.rejects(pruefeBrowser('egal', 'unbekannt-x64'), /keine Prüfsumme.*unbekannt-x64/);
+  });
+});
+
+describe('Export mehrerer Kapitel', () => {
+  const SEITEN = ['index.html', '02-grundlagen.html', '01-ablauf.html'];
+  let ziel;
+  const lies = (datei) => readFile(path.join(ziel, datei), 'utf8');
+  const oeffne = async (datei) => {
+    const seite = await browser.newPage();
+    await seite.goto(pathToFileURL(path.join(ziel, datei)).href);
+    return seite;
+  };
+
+  before(async () => {
+    ziel = path.join(arbeit, 'mehrkapitel');
+    await exportiere({ quelle: testquelle('mehrkapitel'), ziel, browser, druckBehalten: true });
+  });
+
+  it('REQ-021: verlinkt auf jeder Seite alle Kapitel in der Reihenfolge der Übersicht', async () => {
+    for (const datei of SEITEN) {
+      const seite = await oeffne(datei);
+      const links = seite.getByRole('navigation', { name: 'Kapitel' }).getByRole('link');
+      assert.deepEqual(await links.evaluateAll((l) => l.map((a) => a.getAttribute('href'))), SEITEN);
+      const aktuell = seite.locator('nav [aria-current="page"]');
+      assert.equal(await aktuell.getAttribute('href'), datei);
+      await seite.close();
+    }
+  });
+
+  it('REQ-021: bietet Blättern zum vorigen und nächsten Kapitel', async () => {
+    const [start, mitte, ende] = await Promise.all(SEITEN.map(lies));
+    assert.doesNotMatch(start, /rel="prev"/);
+    assert.match(start, /rel="next" href="02-grundlagen.html"/);
+    assert.match(mitte, /rel="prev" href="index.html"/);
+    assert.match(mitte, /rel="next" href="01-ablauf.html"/);
+    assert.doesNotMatch(ende, /rel="next"/);
+  });
+
+  it('REQ-021: zeigt in jedem Kapitel alle Diagramme als Grafik und kein JavaScript', async () => {
+    for (const [datei, anzahl] of [['02-grundlagen.html', 1], ['01-ablauf.html', 2]]) {
+      const seite = await oeffne(datei);
+      assert.equal(await seite.locator('figure.diagramm > svg').count(), anzahl);
+      assert.doesNotMatch(await lies(datei), /<script|language-mermaid|<!--/i);
+      await seite.close();
+    }
+  });
+
+  it('REQ-024: schreibt interne Links auf HTML-Seiten und GitHub-kompatible Anker um', async () => {
+    const grundlagen = await lies('02-grundlagen.html');
+    assert.match(grundlagen, /<h2 id="über-cookies--sitzungen">/);
+    assert.match(grundlagen, /href="01-ablauf.html"/);
+    assert.match(grundlagen, /href="01-ablauf.html#beispiel-1"/);
+    assert.match(grundlagen, /href="#grundlagen"/);
+    assert.match(grundlagen, /href="mailto:team@example.org"/);
+    assert.match(await lies('01-ablauf.html'), /<h2 id="beispiel-1">/);
+    assert.match(await lies('index.html'), /href="https:\/\/example.org\/quelle"/);
+  });
+
+  it('NFR-003: stellt jede Seite samt Stil und Bild ohne externe Anfrage dar', async () => {
+    const seite = await browser.newPage();
+    const anfragen = [];
+    const verstoesse = [];
+    seite.on('request', (a) => anfragen.push(a.url()));
+    seite.on('console', (m) => m.type() === 'error' && verstoesse.push(m.text()));
+    await seite.goto(pathToFileURL(path.join(ziel, 'index.html')).href);
+    for (const datei of [...SEITEN, SEITEN[0]]) {
+      await seite.locator(`nav[aria-label="Kapitel"] a[href="${datei}"]`).click();
+      await seite.waitForURL(pathToFileURL(path.join(ziel, datei)).href);
+      // Nur mit geladenem Stylesheet ist die Breite begrenzt.
+      assert.equal(await seite.locator('main').evaluate((m) => getComputedStyle(m).maxWidth !== 'none'), true, datei);
+      for (const breite of await seite.locator('img').evaluateAll((b) => b.map((i) => i.naturalWidth))) {
+        assert.ok(breite > 0, `Bild fehlt auf ${datei}`);
+      }
+    }
+    assert.ok(anfragen.length >= SEITEN.length);
+    assert.deepEqual(anfragen.filter((u) => !/^(file|data):/.test(u)), []);
+    assert.deepEqual(verstoesse, []);
+    await seite.close();
+  });
+
+  it('NFR-003: verbietet fremde Quellen per Content Security Policy', async () => {
+    for (const datei of [...SEITEN, 'druck.html']) {
+      assert.match(await lies(datei), /http-equiv="Content-Security-Policy" content="default-src 'none'; img-src/);
+    }
+  });
+
+  it('REQ-022: ordnet im Druckdokument Inhaltsverzeichnis und Kapitel wie die Übersicht', async () => {
+    const seite = await oeffne('druck.html');
+    const verzeichnis = seite.locator('.titelseite nav a');
+    assert.deepEqual(await verzeichnis.allTextContents(), ['Testpräsentation', 'Grundlagen', 'Ablauf']);
+    assert.deepEqual(await verzeichnis.evaluateAll((l) => l.map((a) => a.getAttribute('href'))), ['#k0', '#k1', '#k2']);
+    assert.deepEqual(await seite.locator('section.kapitel').evaluateAll((l) => l.map((s) => s.id)), ['k0', 'k1', 'k2']);
+    await seite.close();
+  });
+
+  it('REQ-022: hält im Druckdokument alle IDs eindeutig und alle Sprungziele vorhanden', async () => {
+    const seite = await oeffne('druck.html');
+    const { doppelt, offen } = await seite.evaluate(() => {
+      const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
+      const ziele = [...document.querySelectorAll('a[href^="#"]')].map((a) => decodeURIComponent(a.getAttribute('href').slice(1)));
+      return { doppelt: ids.filter((id, i) => ids.indexOf(id) !== i), offen: ziele.filter((z) => !ids.includes(z)) };
+    });
+    assert.deepEqual(doppelt, []);
+    assert.deepEqual(offen, []);
+    await seite.close();
+  });
+});
+
+describe('Abbruch bei fehlerhaften Quellen', () => {
+  const scheitert = async (name, muster) => {
+    const ziel = path.join(arbeit, `fehler-${name}`);
+    await assert.rejects(exportiere({ quelle: testquelle(`fehler/${name}`), ziel, browser }), (fehler) => {
+      for (const m of muster) assert.match(fehler.message, m);
+      return true;
+    });
+    assert.deepEqual((await readdir(arbeit)).filter((d) => d.startsWith(`fehler-${name}`)), []);
+  };
+
+  it('REQ-022: bricht ohne Übersichtsseite ab', () => scheitert('ohne-readme', [/^README\.md: fehlt/m]));
+  it('REQ-022: bricht ohne Kapitelliste ab', () => scheitert('ohne-liste', [/^README\.md: .*Liste/m]));
+  it('REQ-022: bricht bei leerer Kapitelliste ab', () => scheitert('leere-liste', [/^README\.md: .*Liste/m]));
+  it('REQ-022: meldet fehlende, doppelte und nicht gelistete Kapitel gemeinsam', () => scheitert('kapitelliste', [
+    /^fehlt\.md: .*fehlt/m, /^README\.md: .*doppelt.*a\.md/m, /^vergessen\.md: .*nicht.*Kapitelliste/m,
+  ]));
+  it('REQ-024: nennt Datei und Link für jeden Link ohne gültiges Ziel', () => scheitert('links', [
+    'gibt-es-nicht.md', 'README.md#nirgends', '#auch-nirgends', '../geheim.md', 'notiz.txt', 'javascript:alert',
+  ].map((link) => new RegExp(`^a\\.md: .*${link.replace(/[.()]/g, '\\$&')}`, 'm')).concat(/^a\.md: Link ohne gültiges Ziel: $/m)));
+  it('REQ-024: nennt Datei und Pfad für fehlende, ferne und außerhalb liegende Bilder', () => scheitert('bilder', [
+    /^a\.md: .*bilder\/fehlt\.png/m, /^a\.md: .*https:\/\/example\.org\/bild\.png/m, /^a\.md: .*\.\.\/\.\.\/mehrkapitel/m,
+  ]));
+  it('NFR-003: bricht bei rohem HTML ab', () => scheitert('roh-html', [/^a\.md: .*<script>/m, /^a\.md: .*<b>/m]));
+  it('REQ-023: nennt Datei, Nummer und Meldung bei fehlerhaftem Diagramm', () => scheitert('diagramm', [
+    /^kaputt\.md: Diagramm 2: .*(Parse|Syntax) error/im,
+  ]));
+
+  it('REQ-023: beendet den Aufruf mit Status 1 und Meldung ohne Stacktrace', () => {
+    // Fehlerhafte Struktur, damit neben dem gemeinsamen Browser kein zweiter startet.
+    const lauf = spawnSync(process.execPath, [SKRIPT, testquelle('fehler/links'), path.join(arbeit, 'cli')], { encoding: 'utf8' });
+    assert.equal(lauf.status, 1);
+    assert.match(lauf.stderr, /^a\.md: .*gibt-es-nicht\.md/m);
+    assert.doesNotMatch(lauf.stderr, /^\s+at /m);
+  });
+});
+
+describe('Schutz des Zielordners', () => {
+  const exportiereNach = (ziel, quelle = 'klein') => exportiere({ quelle: testquelle(quelle), ziel, browser });
+
+  it('REQ-023: lässt bei einem Fehler die vorige Ausgabe unverändert', async () => {
+    const ziel = path.join(arbeit, 'bestand');
+    await exportiereNach(ziel);
+    const vorher = await readFile(path.join(ziel, 'eins.html'), 'utf8');
+    await assert.rejects(exportiereNach(ziel, 'fehler/diagramm'), /kaputt\.md/);
+    assert.equal(await readFile(path.join(ziel, 'eins.html'), 'utf8'), vorher);
+    assert.deepEqual((await readdir(arbeit)).filter((d) => d.startsWith('bestand')), ['bestand']);
+  });
+
+  it('REQ-022: ersetzt eine frühere Ausgabe vollständig und ohne Zwischendokument', async () => {
+    const ziel = path.join(arbeit, 'erneut');
+    await mkdir(ziel);
+    await exportiereNach(ziel);
+    await writeFile(path.join(ziel, 'alt.html'), 'alt');
+    await exportiereNach(ziel);
+    assert.deepEqual((await readdir(ziel)).sort(), ['.praesentation-export', 'eins.html', 'index.html', 'praesentation.pdf', 'style.css']);
+  });
+
+  it('REQ-023: ersetzt keinen Ordner mit fremdem Inhalt', async () => {
+    const ziel = path.join(arbeit, 'fremd');
+    await mkdir(ziel);
+    await writeFile(path.join(ziel, 'wichtig.txt'), 'behalten');
+    await assert.rejects(exportiereNach(ziel), /fremd/);
+    assert.deepEqual(await readdir(ziel), ['wichtig.txt']);
   });
 });

@@ -1,13 +1,14 @@
 // Erzeugt aus Markdown-Kapiteln HTML-Seiten ohne JavaScript und ein PDF.
+// Reihenfolge und Umfang bestimmt die Liste unter „## Kapitel“ in der README.md des Quellordners.
 // Aufruf: node export.mjs [quellordner] [zielordner]
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Marked } from 'marked';
+import { Marked, Parser } from 'marked';
 import { chromium } from 'playwright-core';
 
 const WURZEL = path.resolve(import.meta.dirname, '../..');
@@ -25,6 +26,14 @@ const MERMAID_EINSTELLUNGEN = {
     actorFontSize: 16, messageFontSize: 16, noteFontSize: 16,
   },
 };
+
+// Kennzeichnet einen Ordner als eigene Ausgabe; nur solche werden ersetzt.
+const MARKE = '.praesentation-export';
+const UEBERSICHT = 'README.md';
+const BILDENDUNG = /\.(png|jpe?g|gif|svg|webp|avif)$/i;
+// Seiten werden als Dateien geöffnet. Chromium ordnet dabei auch Dateien neben der Seite 'self' zu;
+// 'unsafe-inline' ist nur für die Stile nötig, die mermaid in seine SVGs schreibt.
+const CSP = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
 // playwright-core prüft den Browser-Download nicht erkennbar auf Integrität, daher eigene Prüfsummen.
 // Bei jedem Update von playwright-core neu ermitteln und mit dem Download von
@@ -61,86 +70,375 @@ async function findeHeadlessShell() {
   return path.join(ordner, treffer);
 }
 
-export async function exportiere({ quelle, ziel, browser }) {
-  const dateien = (await readdir(quelle)).filter((d) => d.endsWith('.md')).sort();
-  const kapitel = await Promise.all(dateien.map(async (datei) => leseKapitel(quelle, datei)));
+export async function exportiere({ quelle, ziel, browser, druckBehalten = false }) {
+  ziel = path.resolve(ziel);
+  await pruefeZiel(ziel);
+  const { kapitel, bilder } = await leseQuelle(quelle);
   await rendereDiagramme(browser, kapitel);
 
-  await mkdir(ziel, { recursive: true });
-  await copyFile(STYLE, path.join(ziel, 'style.css'));
-  for (const k of kapitel) {
-    await writeFile(path.join(ziel, `${k.name}.html`), seite(k.titel, k.html));
+  await mkdir(path.dirname(ziel), { recursive: true });
+  // Nachbarordner, damit das Umbenennen am Ende auf demselben Dateisystem bleibt.
+  const neu = await mkdtemp(`${ziel}.neu-`);
+  try {
+    await chmod(neu, 0o755);
+    await schreibeSeiten(kapitel, neu);
+    for (const [relativ, datei] of bilder) {
+      await mkdir(path.dirname(path.join(neu, relativ)), { recursive: true });
+      await copyFile(datei, path.join(neu, relativ));
+    }
+    await schreibePdf(browser, kapitel, neu);
+    if (!druckBehalten) await rm(path.join(neu, 'druck.html'));
+    await writeFile(path.join(neu, MARKE), 'Von export.mjs erzeugt. Der Ordner wird beim nächsten Export ersetzt.\n');
+    await ersetze(ziel, neu);
+  } finally {
+    await rm(neu, { recursive: true, force: true });
   }
-  await schreibePdf(browser, kapitel, ziel);
+}
+
+// Schützt davor, mit einem falsch angegebenen Zielordner fremde Dateien zu löschen.
+async function pruefeZiel(ziel) {
+  const info = await lstat(ziel).catch((fehler) => {
+    if (fehler.code === 'ENOENT') return null;
+    throw fehler;
+  });
+  if (!info) return;
+  if (info.isDirectory()) {
+    const inhalt = await readdir(ziel);
+    if (inhalt.length === 0 || inhalt.includes(MARKE)) return;
+  }
+  throw new Error(`Zielordner enthält fremden Inhalt und wird nicht ersetzt: ${ziel}`);
+}
+
+async function ersetze(ziel, neu) {
+  // Erneut prüfen: Während des Exports kann sich der Ordner geändert haben.
+  await pruefeZiel(ziel);
+  const alt = `${neu}.alt`;
+  const vorhanden = await rename(ziel, alt).then(() => true, (fehler) => {
+    if (fehler.code === 'ENOENT') return false;
+    throw fehler;
+  });
+  try {
+    await rename(neu, ziel);
+  } catch (fehler) {
+    if (vorhanden) await rename(alt, ziel);
+    throw fehler;
+  }
+  await rm(alt, { recursive: true, force: true });
+}
+
+// Liest alle Kapitel und sammelt sämtliche Fehler, damit ein Lauf alle Stellen nennt.
+async function leseQuelle(quelle) {
+  const fehler = [];
+  const vorhanden = (await readdir(quelle, { withFileTypes: true }))
+    .filter((e) => !e.isDirectory() && e.name.endsWith('.md'))
+    .map((e) => e.name)
+    .sort();
+  if (!vorhanden.includes(UEBERSICHT)) abbrechen([`${UEBERSICHT}: fehlt im Quellordner ${quelle}`]);
+
+  const uebersicht = await leseKapitel(quelle, UEBERSICHT);
+  const liste = leseKapitelliste(uebersicht.tokens, fehler);
+  const kapitel = [uebersicht];
+  for (const datei of liste) {
+    if (!vorhanden.includes(datei)) fehler.push(`${datei}: steht in der Kapitelliste, fehlt aber im Quellordner`);
+    else kapitel.push(await leseKapitel(quelle, datei));
+  }
+  for (const datei of vorhanden) {
+    if (datei !== UEBERSICHT && !liste.includes(datei)) fehler.push(`${datei}: steht nicht in der Kapitelliste der ${UEBERSICHT}`);
+  }
+
+  kapitel.forEach((k, i) => {
+    k.praefix = `k${i}`;
+    pruefeHtml(k, fehler);
+    vergibAnker(k);
+  });
+  const bilder = new Map();
+  for (const k of kapitel) {
+    pruefeLinks(k, kapitel, liste, fehler);
+    await pruefeBilder(k, quelle, bilder, fehler);
+  }
+  if (fehler.length) abbrechen(fehler);
+  return { kapitel, bilder };
+}
+
+function abbrechen(fehler) {
+  // Jede Meldung bleibt in einer Zeile, die mit dem Dateinamen beginnt.
+  throw new Error(fehler.map((f) => f.replace(/\s*\n\s*/g, ' ')).join('\n'));
 }
 
 async function leseKapitel(quelle, datei) {
   const markdown = await readFile(path.join(quelle, datei), 'utf8');
-  const name = path.basename(datei, '.md');
   const diagramme = [];
   const marked = new Marked({
     renderer: {
       code({ text, lang }) {
-        if (lang !== 'mermaid') return false;
+        if (lang?.split(/\s/)[0] !== 'mermaid') return false;
         diagramme.push(text);
         return platzhalter(diagramme.length - 1);
       },
+      heading({ tokens, depth, id }) {
+        return `<h${depth} id="${maskiere(id)}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+      },
     },
   });
-  const html = marked.parse(markdown);
-  const titel = markdown.match(/^# (.+)$/m)?.[1] ?? name;
-  return { name, titel, html, diagramme };
+  const name = datei === UEBERSICHT ? 'index' : path.basename(datei, '.md');
+  return { datei, name, marked, tokens: marked.lexer(markdown), diagramme };
+}
+
+// Alle Tokens eines Typs in Dokumentreihenfolge, auch aus Listen und Tabellen.
+function sammle(tokens, typ) {
+  const treffer = [];
+  new Marked().walkTokens(tokens, (t) => {
+    if (t.type === typ) treffer.push(t);
+  });
+  return treffer;
+}
+
+function leseKapitelliste(tokens, fehler) {
+  const start = tokens.findIndex((t) => t.type === 'heading' && t.depth === 2 && t.text.trim() === 'Kapitel');
+  const danach = start < 0 ? [] : tokens.slice(start + 1);
+  const ende = danach.findIndex((t) => t.type === 'heading');
+  const liste = danach.slice(0, ende < 0 ? danach.length : ende).find((t) => t.type === 'list');
+  if (!liste) {
+    fehler.push(`${UEBERSICHT}: unter „## Kapitel“ fehlt die Liste der Kapitel`);
+    return [];
+  }
+  const dateien = [];
+  for (const eintrag of liste.items) {
+    const link = sammle([eintrag], 'link')[0];
+    const datei = link ? dekodiere(link.href).replace(/^\.\//, '') : '';
+    // „index“ und „druck“ sind für erzeugte Seiten reserviert.
+    if (!/^[^/\\#?:]+\.md$/.test(datei) || /^(README|index|druck)\.md$/i.test(datei)) {
+      fehler.push(`${UEBERSICHT}: Eintrag der Kapitelliste ist kein Link auf ein Kapitel: ${eintrag.text.trim()}`);
+    } else if (dateien.includes(datei)) {
+      fehler.push(`${UEBERSICHT}: Kapitel doppelt in der Liste: ${datei}`);
+    } else {
+      dateien.push(datei);
+    }
+  }
+  return dateien;
+}
+
+// Rohes HTML könnte Skripte oder fremde Quellen einschleusen; nur Kommentare werden still entfernt.
+function pruefeHtml(k, fehler) {
+  for (const t of sammle(k.tokens, 'html')) {
+    if (!/^(\s*<!--(?:(?!-->)[\s\S])*-->)+\s*$/.test(t.raw)) fehler.push(`${k.datei}: rohes HTML ist nicht erlaubt: ${t.raw.trim()}`);
+    t.text = '';
+  }
+}
+
+// IDs wie auf Git-Plattformen, damit dieselben Sprungmarken auch dort funktionieren.
+function vergibAnker(k) {
+  const vergeben = new Set();
+  k.anker = [];
+  for (const t of sammle(k.tokens, 'heading')) {
+    const text = klartext(t.tokens);
+    const basis = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+    let anker = basis;
+    for (let n = 1; vergeben.has(anker); n++) anker = `${basis}-${n}`;
+    vergeben.add(anker);
+    k.anker.push({ token: t, anker });
+    if (t.depth === 1) k.titel ??= text;
+  }
+  k.titel ??= k.name;
+}
+
+const ZEICHEN = { amp: '&', lt: '<', gt: '>', quot: '"' };
+const klartext = (tokens) => Parser.parseInline(tokens)
+  .replace(/<[^>]*>/g, '')
+  .replace(/&(?:#(\d+)|(amp|lt|gt|quot));/g, (_, zahl, name) => (zahl ? String.fromCodePoint(zahl) : ZEICHEN[name]))
+  .trim();
+
+function dekodiere(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+const adresse = (relativ) => relativ.split('/').map(encodeURIComponent).join('/');
+const hatSchema = (href) => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href);
+
+// Merkt je Link das Ziel für die Einzelseiten und für das gemeinsame Druckdokument.
+function pruefeLinks(k, kapitel, liste, fehler) {
+  k.links = [];
+  for (const t of sammle(k.tokens, 'link')) {
+    if (/^(https?|mailto):/i.test(t.href)) continue;
+    const meldung = () => fehler.push(`${k.datei}: Link ohne gültiges Ziel: ${t.href}`);
+    if (!t.href) {
+      meldung();
+      continue;
+    }
+    const [, pfad, anker] = t.href.match(/^([^#]*)(?:#(.*))?$/s);
+    const datei = pfad ? path.posix.normalize(dekodiere(pfad)) : k.datei;
+    const zielKapitel = hatSchema(t.href) ? undefined : kapitel.find((z) => z.datei === datei);
+    if (!zielKapitel) {
+      // Ein gelistetes, aber fehlendes Kapitel ist schon gemeldet.
+      if (hatSchema(t.href) || !liste.includes(datei)) meldung();
+      continue;
+    }
+    const sprung = anker ? dekodiere(anker) : '';
+    if (sprung && !zielKapitel.anker.some((a) => a.anker === sprung)) {
+      meldung();
+      continue;
+    }
+    const seitenAnker = sprung ? `#${sprung}` : '';
+    k.links.push({
+      token: t,
+      seite: pfad ? `${adresse(`${zielKapitel.name}.html`)}${seitenAnker}` : seitenAnker || '#',
+      druck: `#${zielKapitel.praefix}${sprung ? `-${sprung}` : ''}`,
+    });
+  }
+}
+
+async function pruefeBilder(k, quelle, bilder, fehler) {
+  const wurzel = await realpath(quelle);
+  for (const t of sammle(k.tokens, 'image')) {
+    const melde = (grund) => fehler.push(`${k.datei}: ${grund}: ${t.href}`);
+    if (hatSchema(t.href)) {
+      melde('Bild von außerhalb ist nicht erlaubt');
+      continue;
+    }
+    const relativ = path.posix.normalize(dekodiere(t.href));
+    const datei = await realpath(path.join(wurzel, relativ)).catch(() => null);
+    if (path.posix.isAbsolute(relativ) || relativ.startsWith('../') || (datei && !datei.startsWith(wurzel + path.sep))) {
+      melde('Bild liegt außerhalb des Quellordners');
+    } else if (!datei || !(await stat(datei)).isFile()) {
+      melde('Bild fehlt');
+    } else if (!BILDENDUNG.test(relativ)) {
+      melde('Datei ist kein unterstütztes Bildformat');
+    } else {
+      bilder.set(relativ, datei);
+      t.href = adresse(relativ);
+    }
+  }
 }
 
 const platzhalter = (nummer) => `<!--diagramm-${nummer}-->`;
 
-async function rendereDiagramme(browser, kapitel) {
-  const seite = await browser.newPage();
-  // mermaid ist fremder Code mit vielen Abhängigkeiten und bekommt deshalb kein Netzwerk.
-  await seite.route('**/*', (route) => route.abort());
-  await seite.addScriptTag({ path: MERMAID });
-  await seite.evaluate((einstellungen) => {
-    globalThis.mermaid.initialize(einstellungen);
-  }, MERMAID_EINSTELLUNGEN);
-  for (const k of kapitel) {
-    for (const [nummer, quelltext] of k.diagramme.entries()) {
-      const id = `${k.name}-diagramm-${nummer}`;
-      const svg = await seite.evaluate(
-        async ([i, q]) => (await globalThis.mermaid.render(i, q)).svg,
-        [id, quelltext],
-      );
-      // Ersetzungsfunktion statt Text, damit „$“ im SVG nicht als Muster gilt.
-      k.html = k.html.replace(platzhalter(nummer), () => `<figure class="diagramm">${svg}</figure>\n`);
-    }
-  }
-  await seite.close();
+// Erzeugt den Rumpf eines Kapitels; Links und IDs unterscheiden sich je nach Ausgabe.
+function rumpf(k, ausgabe) {
+  const praefix = ausgabe === 'druck' ? `${k.praefix}-` : '';
+  for (const { token, anker } of k.anker) token.id = praefix + anker;
+  for (const link of k.links) link.token.href = link[ausgabe];
+  // Der Renderer füllt die Liste bei jedem Durchlauf neu.
+  k.diagramme.length = 0;
+  return k.marked.parser(k.tokens);
 }
 
-async function schreibePdf(browser, kapitel, ziel) {
-  const druck = path.join(ziel, 'druck.html');
-  const inhalt = kapitel.map((k) => `<section class="kapitel">${k.html}</section>`).join('\n');
-  await writeFile(druck, seite(kapitel[0]?.titel ?? 'Präsentation', inhalt));
+async function rendereDiagramme(browser, kapitel) {
+  let anzahl = 0;
+  for (const k of kapitel) {
+    k.seite = rumpf(k, 'seite');
+    k.druck = rumpf(k, 'druck');
+    anzahl += k.diagramme.length;
+  }
+  if (!anzahl) return;
+  const seite = await browser.newPage();
+  const fehler = [];
+  try {
+    // mermaid ist fremder Code mit vielen Abhängigkeiten und bekommt deshalb kein Netzwerk.
+    await seite.route('**/*', (route) => route.abort());
+    await seite.addScriptTag({ path: MERMAID });
+    await seite.evaluate((einstellungen) => {
+      globalThis.mermaid.initialize(einstellungen);
+    }, MERMAID_EINSTELLUNGEN);
+    for (const k of kapitel) {
+      for (const [nummer, quelltext] of k.diagramme.entries()) {
+        const { svg, meldung } = await seite.evaluate(rendereImBrowser, [`${k.praefix}_diagramm_${nummer}`, quelltext]);
+        if (meldung) {
+          fehler.push(`${k.datei}: Diagramm ${nummer + 1}: ${meldung}`);
+          continue;
+        }
+        // Ersetzungsfunktion statt Text, damit „$“ im SVG nicht als Muster gilt.
+        const figur = () => `<figure class="diagramm">${svg}</figure>\n`;
+        k.seite = k.seite.replace(platzhalter(nummer), figur);
+        k.druck = k.druck.replace(platzhalter(nummer), figur);
+      }
+    }
+  } finally {
+    await seite.close();
+  }
+  if (fehler.length) abbrechen(fehler);
+}
+
+// Läuft im Browser. Externe Bilder in einem Diagramm blieben wegen der CSP unsichtbar und sind daher ein Fehler.
+async function rendereImBrowser([id, quelltext]) {
+  try {
+    const { svg } = await globalThis.mermaid.render(id, quelltext);
+    const vorlage = document.createElement('template');
+    vorlage.innerHTML = svg;
+    const fremd = [...vorlage.content.querySelectorAll('img, image')]
+      .map((b) => b.getAttribute('src') ?? b.getAttribute('href') ?? b.getAttribute('xlink:href'))
+      .find((q) => q && !q.startsWith('data:'));
+    return fremd ? { meldung: `Bild von außerhalb ist nicht erlaubt: ${fremd}` } : { svg };
+  } catch (fehler) {
+    return { meldung: fehler.message };
+  }
+}
+
+function navigation(kapitel, i) {
+  const link = (k, zusatz = '', text = k.titel) => `<a${zusatz} href="${adresse(`${k.name}.html`)}">${maskiere(text)}</a>`;
+  const alle = kapitel.map((k, j) => `<li>${link(k, j === i ? ' aria-current="page"' : '')}</li>`).join('\n');
+  const vorher = kapitel[i - 1];
+  const nachher = kapitel[i + 1];
+  return {
+    oben: `<nav aria-label="Kapitel">\n<ul>\n${alle}\n</ul>\n</nav>\n`,
+    unten: `<nav class="blaettern" aria-label="Blättern">
+${vorher ? link(vorher, ' rel="prev"', `Zurück: ${vorher.titel}`) : ''}
+${nachher ? link(nachher, ' rel="next"', `Weiter: ${nachher.titel}`) : ''}
+</nav>\n`,
+  };
+}
+
+async function schreibeSeiten(kapitel, ordner) {
+  await copyFile(STYLE, path.join(ordner, 'style.css'));
+  for (const [i, k] of kapitel.entries()) {
+    const { oben, unten } = navigation(kapitel, i);
+    await writeFile(path.join(ordner, `${k.name}.html`), seite(k.titel, `<main>\n${k.seite}</main>\n${unten}`, oben));
+  }
+}
+
+async function schreibePdf(browser, kapitel, ordner) {
+  const druck = path.join(ordner, 'druck.html');
+  const titel = kapitel[0].titel;
+  const verzeichnis = kapitel.map((k) => `<li><a href="#${k.praefix}">${maskiere(k.titel)}</a></li>`).join('\n');
+  const inhalt = kapitel.map((k) => `<section class="kapitel" id="${k.praefix}">\n${k.druck}</section>`).join('\n');
+  await writeFile(druck, seite(titel, `<main>
+<section class="titelseite">
+<h1>${maskiere(titel)}</h1>
+<nav aria-label="Inhaltsverzeichnis">
+<h2>Inhalt</h2>
+<ol>
+${verzeichnis}
+</ol>
+</nav>
+</section>
+${inhalt}
+</main>`));
   const s = await browser.newPage();
-  await s.goto(pathToFileURL(druck).href);
-  await s.pdf({ path: path.join(ziel, 'praesentation.pdf'), format: 'A4', preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });
-  await s.close();
+  try {
+    await s.goto(pathToFileURL(druck).href);
+    await s.pdf({ path: path.join(ordner, 'praesentation.pdf'), format: 'A4', preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });
+  } finally {
+    await s.close();
+  }
 }
 
 const maskiere = (text) => text.replace(/[&<>"]/g, (z) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[z]);
 
-function seite(titel, inhalt) {
+function seite(titel, inhalt, kopf = '') {
   return `<!doctype html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${maskiere(titel)}</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-${inhalt}
-</main>
+${kopf}${inhalt}
 </body>
 </html>
 `;
@@ -148,11 +446,16 @@ ${inhalt}
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [quelle = path.join(WURZEL, 'docs/praesentation'), ziel = path.join(WURZEL, 'dist/praesentation')] = process.argv.slice(2);
-  const browser = await starteBrowser();
+  // Der Browser startet erst bei Bedarf: Fehler in den Quellen werden so sofort gemeldet.
+  let start;
+  const browser = { newPage: async (optionen) => (await (start ??= starteBrowser())).newPage(optionen) };
   try {
     await exportiere({ quelle, ziel, browser });
     console.log(`Export fertig: ${ziel}`);
+  } catch (fehler) {
+    console.error(fehler.message);
+    process.exitCode = 1;
   } finally {
-    await browser.close();
+    await start?.then((b) => b.close(), () => {});
   }
 }

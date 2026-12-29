@@ -8,6 +8,12 @@ th, td { padding: 0.4em 0.6em; border: 1px solid var(--linie); text-align: left;
 th { background: var(--flaeche); }
 pre { padding: 0.8em; background: var(--flaeche); white-space: pre-wrap; overflow-wrap: anywhere; }
 code { font-family: monospace; }
+nav ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; max-width: 60rem; margin: 0 auto; padding: 1rem; list-style: none; }
+nav [aria-current="page"] { font-weight: bold; }
+.blaettern { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; max-width: 60rem; margin: 0 auto; padding: 0 1rem 2rem; }
+.blaettern [rel="next"] { margin-left: auto; }
+a { color: var(--akzent); }
+img { max-width: 100%; height: auto; }
 .diagramm { margin: 1.5rem 0; text-align: center; }
 .diagramm svg { max-width: 100%; height: auto; }
 
@@ -15,9 +21,10 @@ code { font-family: monospace; }
 @media print {
   body { font-size: 10.5pt; }
   main { max-width: none; padding: 0; }
-  .kapitel + .kapitel { break-before: page; }
+  body > nav { display: none; }
+  .titelseite + .kapitel, .kapitel + .kapitel { break-before: page; }
   h1, h2, h3 { break-after: avoid; }
-  pre, tr, .diagramm { break-inside: avoid; }
+  pre, tr, img, .diagramm { break-inside: avoid; }
   /* Höchstens eine Druckseite abzüglich Rand, damit nichts abgeschnitten wird. */
-  .diagramm svg { max-height: 240mm; }
+  .diagramm svg, img { max-height: 240mm; }
 }
