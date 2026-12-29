@@ -1,0 +1,23 @@
+:root { --text: #1c2430; --akzent: #0b5394; --linie: #b8c2cc; --flaeche: #f3f5f7; }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: #fff; font: 1.125rem/1.6 sans-serif; }
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem; }
+h1, h2, h3 { line-height: 1.25; color: var(--akzent); }
+table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+th, td { padding: 0.4em 0.6em; border: 1px solid var(--linie); text-align: left; vertical-align: top; overflow-wrap: anywhere; hyphens: auto; }
+th { background: var(--flaeche); }
+pre { padding: 0.8em; background: var(--flaeche); white-space: pre-wrap; overflow-wrap: anywhere; }
+code { font-family: monospace; }
+.diagramm { margin: 1.5rem 0; text-align: center; }
+.diagramm svg { max-width: 100%; height: auto; }
+
+@page { size: A4; margin: 15mm; }
+@media print {
+  body { font-size: 10.5pt; }
+  main { max-width: none; padding: 0; }
+  .kapitel + .kapitel { break-before: page; }
+  h1, h2, h3 { break-after: avoid; }
+  pre, tr, .diagramm { break-inside: avoid; }
+  /* Höchstens eine Druckseite abzüglich Rand, damit nichts abgeschnitten wird. */
+  .diagramm svg { max-height: 240mm; }
+}

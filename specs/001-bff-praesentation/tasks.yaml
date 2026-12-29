@@ -40,7 +40,7 @@ tasks:
     depends_on: [T-001]
     owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
     model_hint: sonnet
-    status: todo
+    status: done
     gate: "pnpm -C tools/praesentation test"
     notes: >-
       Benötigt den einmaligen Chromium-Download über playwright-core (Freigabe vorher einholen). Dabei klären, ob der
