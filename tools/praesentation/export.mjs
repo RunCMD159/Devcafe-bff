@@ -159,7 +159,7 @@ async function leseQuelle(quelle) {
   kapitel.forEach((k, i) => {
     k.praefix = `k${i}`;
     pruefeHtml(k, fehler);
-    vergibAnker(k);
+    vergibAnker(k, fehler);
   });
   const bilder = new Map();
   for (const k of kapitel) {
@@ -175,14 +175,16 @@ function abbrechen(fehler) {
   throw new Error(fehler.map((f) => f.replace(/\s*\n\s*/g, ' ')).join('\n'));
 }
 
+const istDiagramm = (token) => token.lang?.split(/\s/)[0] === 'mermaid';
+
 async function leseKapitel(quelle, datei) {
   const markdown = await readFile(path.join(quelle, datei), 'utf8');
   const diagramme = [];
   const marked = new Marked({
     renderer: {
-      code({ text, lang }) {
-        if (lang?.split(/\s/)[0] !== 'mermaid') return false;
-        diagramme.push(text);
+      code(token) {
+        if (!istDiagramm(token)) return false;
+        diagramme.push(token.text);
         return platzhalter(diagramme.length - 1);
       },
       heading({ tokens, depth, id }) {
@@ -214,6 +216,8 @@ function leseKapitelliste(tokens, fehler) {
     fehler.push(`${UEBERSICHT}: unter „## Kapitel“ fehlt die Liste der Kapitel`);
     return [];
   }
+  // Der Druck lässt die Liste aus; ein Diagramm darin ginge verloren und verschöbe die Nummern der übrigen.
+  if (sammle([liste], 'code').some(istDiagramm)) fehler.push(`${UEBERSICHT}: Diagramm innerhalb der Kapitelliste ist nicht erlaubt`);
   const dateien = [];
   for (const eintrag of liste.items) {
     const link = sammle([eintrag], 'link')[0];
@@ -239,11 +243,11 @@ function pruefeHtml(k, fehler) {
 }
 
 // IDs wie auf Git-Plattformen, damit dieselben Sprungmarken auch dort funktionieren.
-function vergibAnker(k) {
+function vergibAnker(k, fehler) {
   const vergeben = new Set();
   k.anker = [];
   for (const t of sammle(k.tokens, 'heading')) {
-    const text = klartext(t.tokens);
+    const text = klartext(t.tokens, (code) => fehler.push(`${k.datei}: unbekannter Zeichencode in Überschrift: ${code}`));
     const basis = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
     let anker = basis;
     for (let n = 1; vergeben.has(anker); n++) anker = `${basis}-${n}`;
@@ -254,10 +258,19 @@ function vergibAnker(k) {
   k.titel ??= k.name;
 }
 
-const ZEICHEN = { amp: '&', lt: '<', gt: '>', quot: '"' };
-const klartext = (tokens) => Parser.parseInline(tokens)
+// Nur gebräuchliche Namen; andere werden gemeldet, statt als Rohtext in Titel und Anker zu geraten.
+const ZEICHEN = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', shy: '\u00ad', ndash: '–', mdash: '—', hellip: '…',
+  bdquo: '„', ldquo: '“', rdquo: '”', rarr: '→', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß',
+};
+const klartext = (tokens, meldeUnbekannt) => Parser.parseInline(tokens)
   .replace(/<[^>]*>/g, '')
-  .replace(/&(?:#(\d+)|(amp|lt|gt|quot));/g, (_, zahl, name) => (zahl ? String.fromCodePoint(zahl) : ZEICHEN[name]))
+  .replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z][a-z\d]*));/gi, (code, dezimal, hex, name) => {
+    const nummer = dezimal ? Number(dezimal) : parseInt(hex, 16);
+    const zeichen = name ? ZEICHEN[name] : nummer <= 0x10ffff && String.fromCodePoint(nummer);
+    if (!zeichen) meldeUnbekannt(code);
+    return zeichen || code;
+  })
   .trim();
 
 function dekodiere(text) {
@@ -335,8 +348,15 @@ function rumpf(k, ausgabe) {
   for (const link of k.links) link.token.href = link[ausgabe];
   // Der Renderer füllt die Liste bei jedem Durchlauf neu.
   k.diagramme.length = 0;
-  return k.marked.parser(ausgabe === 'druck' && k.datei === UEBERSICHT ? ohneTitelUndKapitelliste(k.tokens) : k.tokens);
+  return rahmeTabellen(k.marked.parser(ausgabe === 'druck' && k.datei === UEBERSICHT ? ohneTitelUndKapitelliste(k.tokens) : k.tokens));
 }
+
+// Auf schmalen Bildschirmen rollt nur die Tabelle quer und ist dafür per Tastatur erreichbar.
+// Text „<table>“ im Markdown ist maskiert und rohes HTML verboten, daher treffen die Muster nur echte Tabellen.
+const rahmeTabellen = (html) => html
+  .replaceAll('<table>', '<div class="tabelle" role="group" aria-label="Tabelle" tabindex="0"><table>')
+  .replaceAll('</table>', '</table></div>')
+  .replace(/<td([^>]*)>(?=\d{4}-\d{2}-\d{2}<\/td>)/g, '<td class="datum"$1>');
 
 // Im Druck stehen Titel und Verzeichnis schon auf der Titelseite; der übrige Text der Übersicht bleibt.
 function ohneTitelUndKapitelliste(tokens) {
@@ -412,6 +432,9 @@ async function rendereImBrowser([id, quelltext, minMassstab]) {
       .map((b) => b.getAttribute('src') ?? b.getAttribute('href') ?? b.getAttribute('xlink:href'))
       .find((q) => q && !q.startsWith('data:'));
     if (fremd) return { meldung: `Bild von außerhalb ist nicht erlaubt: ${fremd}` };
+    // Links im SVG würden weder geprüft noch auf die HTML-Seiten umgeschrieben; sie gehören in den Text.
+    const link = vorlage.content.querySelector('a');
+    if (link) return { meldung: `Link im Diagramm ist nicht erlaubt: ${link.getAttribute('href') ?? link.getAttribute('xlink:href')}` };
     // Mermaid schreibt accTitle und accDescr als <title> und <desc> und verweist darauf.
     const bild = vorlage.content.querySelector('svg');
     const text = (attribut) => vorlage.content.getElementById(bild.getAttribute(attribut))?.textContent.trim();

@@ -5,7 +5,10 @@ body { margin: 0; color: var(--text); background: #fff; font: 1.125rem/1.6 sans-
 main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem; }
 h1, h2, h3 { line-height: 1.25; color: var(--akzent); }
 table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
-th, td { padding: 0.4em 0.6em; border: 1px solid var(--linie); text-align: left; vertical-align: top; overflow-wrap: anywhere; hyphens: auto; }
+th, td { padding: 0.4em 0.6em; border: 1px solid var(--linie); text-align: left; vertical-align: top; overflow-wrap: break-word; hyphens: auto; hyphenate-limit-chars: 10 4 4; }
+/* Bezeichner ohne Leerzeichen dürfen überall umbrechen, normale Wörter nur mit Silbentrennung. */
+td code, td a { overflow-wrap: anywhere; }
+.datum { white-space: nowrap; }
 th { background: var(--flaeche); }
 pre { padding: 0.8em; background: var(--flaeche); white-space: pre-wrap; overflow-wrap: anywhere; }
 code { font-family: monospace; }
@@ -25,7 +28,7 @@ img { max-width: 100%; height: auto; }
 
 @media screen {
   /* Unter der Mindestbreite würde die Schrift unlesbar; dann rollt nur die Figur. */
-  .diagramm { overflow-x: auto; }
+  .diagramm, .tabelle { overflow-x: auto; }
   .diagramm svg { min-width: var(--mindestbreite); }
 }
 

@@ -117,6 +117,12 @@ describe('Satz- und Wortzählung', () => {
     assert.equal(zaehleSaetze('Er kennt Cookies, Tokens usw. Das reicht.'), 2);
   });
 
+  it('REQ-013: erkennt Satzenden nach einzelnen Buchstaben, „usw.“ und Zahlen', () => {
+    assert.equal(zaehleSaetze('Das ist Partei A. Das ist Partei B. Das ist Partei C. Eins. Zwei. Drei. Vier.'), 7);
+    assert.equal(zaehleSaetze('Es gibt Cookies usw. Tokens liegen im BFF. Er nutzt Schritt 3. Browser sehen nichts.'), 4);
+    assert.equal(zaehleSaetze('Am 3. Januar prüft der 2. Browser i. d. R. nichts.'), 1);
+  });
+
   it('REQ-013: hält Ordnungs- und Dezimalzahlen nicht für ein Satzende', () => {
     assert.equal(zaehleSaetze('Im 3. Schritt nutzt er OAuth 2.0 und 1.5 Tokens.'), 1);
     assert.equal(zaehleSaetze('Er nimmt Schritt 3. Dann ist er fertig.'), 2);
@@ -196,6 +202,13 @@ describe('Quellenverzeichnis', () => {
     const link = '[X](https://www.ietf.org/archive/id/draft-ietf-oauth-browser-based-apps)';
     meldet(pruefe(quelle({ link, status: 'Entwurf' })), datei, /Version/);
     assert.deepEqual(pruefe(quelle({ link, status: 'Entwurf, Version 3' })), []);
+  });
+
+  it('REQ-018: erkennt Entwürfe auch außerhalb von ietf.org', () => {
+    for (const adresse of ['https://httpwg.org/http-extensions/draft-ietf-httpbis-rfc6265bis.html', 'https://www.rfc-editor.org/info/draft-ietf-x-03']) {
+      meldet(pruefe(quelle({ link: `[X](${adresse})` })), datei, /Entwurf/);
+    }
+    assert.deepEqual(pruefe(quelle({ link: '[X](https://example.org/first-draft-notes)' })), []);
   });
 
   it('REQ-017: verlangt die Tabelle mit mindestens einer Quelle', () => {

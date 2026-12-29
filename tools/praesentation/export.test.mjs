@@ -21,15 +21,18 @@ const SCHMAL = [320, 640];
 
 // Ein Browser für die ganze Datei: Jeder Start kostet auf schwachen Rechnern Sekunden.
 let browser;
+let browserStart;
 let arbeit;
 
 before(async () => {
   arbeit = await mkdtemp(path.join(tmpdir(), 'praesentation-test-'));
-  browser = await starteBrowser();
+  browserStart = starteBrowser();
+  browser = await browserStart;
 });
 
 after(async () => {
-  await browser?.close();
+  // Sind alle Tests herausgefiltert, läuft dies schon vor dem Ende des Starts; sonst bliebe der Browser offen.
+  await (await browserStart?.catch(() => null))?.close();
   if (arbeit) await rm(arbeit, { recursive: true, force: true });
 });
 
@@ -342,6 +345,31 @@ describe('Export mehrerer Kapitel', () => {
 
   it('REQ-022: schneidet im Druck weder Tabelle noch Code noch Diagramm ab', () => pruefeDruckMasse(ziel));
 
+  it('REQ-022: trennt im Druck weder kurze Wörter noch Datumsangaben in Tabellen', async () => {
+    const seite = await oeffneDruck(ziel);
+    const getrennt = await seite.locator('th, td').evaluateAll((zellen) => zellen.flatMap((zelle) => {
+      const funde = [];
+      const texte = document.createTreeWalker(zelle, NodeFilter.SHOW_TEXT);
+      while (texte.nextNode()) {
+        // Lange Wörter dürfen eine Silbentrennung haben, Datumsangaben und kurze Wörter nicht.
+        for (const wort of texte.currentNode.data.matchAll(/\d{4}-\d{2}-\d{2}|(?<![\p{L}-])\p{L}{2,9}(?![\p{L}-])/gu)) {
+          const bereich = document.createRange();
+          bereich.setStart(texte.currentNode, wort.index);
+          bereich.setEnd(texte.currentNode, wort.index + wort[0].length);
+          if (new Set([...bereich.getClientRects()].map((r) => Math.round(r.top))).size > 1) funde.push(wort[0]);
+        }
+      }
+      return funde;
+    }));
+    await seite.close();
+    assert.deepEqual(getrennt, []);
+  });
+
+  it('REQ-021: zeigt Zeichencodes in Titeln als Zeichen und bildet daraus passende Anker', async () => {
+    const grundlagen = await lies('02-grundlagen.html');
+    assert.match(grundlagen, /<h2 id="tabellenlesen--kurz--gut">/);
+  });
+
   it('REQ-022: zeigt alle Diagramme im Druck mit mindestens 8 pt', async () => {
     const seite = await oeffneDruck(ziel);
     const schriften = await kleinsteSchriften(seite);
@@ -380,7 +408,7 @@ describe('Abbruch bei fehlerhaften Quellen', () => {
   it('REQ-022: bricht ohne Kapitelliste ab', () => scheitert('ohne-liste', [/^README\.md: .*Liste/m]));
   it('REQ-022: bricht bei leerer Kapitelliste ab', () => scheitert('leere-liste', [/^README\.md: .*Liste/m]));
   it('REQ-022: meldet fehlende, doppelte und nicht gelistete Kapitel gemeinsam', () => scheitert('kapitelliste', [
-    /^fehlt\.md: .*fehlt/m, /^README\.md: .*doppelt.*a\.md/m, /^vergessen\.md: .*nicht.*Kapitelliste/m,
+    /^fehlt\.md: .*fehlt/m, /^README\.md: .*doppelt.*a\.md/m, /^README\.md: .*Diagramm.*Kapitelliste/m, /^vergessen\.md: .*nicht.*Kapitelliste/m,
   ]));
   it('REQ-024: nennt Datei und Link für jeden Link ohne gültiges Ziel', () => scheitert('links', [
     'gibt-es-nicht.md', 'README.md#nirgends', '#auch-nirgends', '../geheim.md', 'notiz.txt', 'javascript:alert',
@@ -389,8 +417,11 @@ describe('Abbruch bei fehlerhaften Quellen', () => {
     /^a\.md: .*bilder\/fehlt\.png/m, /^a\.md: .*https:\/\/example\.org\/bild\.png/m, /^a\.md: .*\.\.\/\.\.\/mehrkapitel/m,
   ]));
   it('NFR-003: bricht bei rohem HTML ab', () => scheitert('roh-html', [/^a\.md: .*<script>/m, /^a\.md: .*<b>/m]));
+  it('REQ-021: bricht bei unbekannten Zeichencodes in Überschriften ab', () => scheitert('roh-html', [/^a\.md: .*&unbekannt;/m]));
   it('REQ-023: nennt Datei, Nummer und Meldung bei fehlerhaftem Diagramm', () => scheitert('diagramm', [
     /^kaputt\.md: Diagramm 2: .*(Parse|Syntax) error/im,
+    // REQ-024: Links in Diagrammen würden weder geprüft noch umgeschrieben.
+    /^kaputt\.md: Diagramm 3: .*Link.*gibt-es-nicht\.md/m,
   ]));
 
   it('NFR-005: nennt Datei und Nummer jedes Diagramms ohne accTitle oder accDescr', () => scheitert('beschreibung-fehlt', [

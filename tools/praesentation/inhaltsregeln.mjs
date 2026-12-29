@@ -50,25 +50,26 @@ function textbloecke(tokens) {
   }).filter((text) => text.trim());
 }
 
-// Punkte nach diesen Abkürzungen und Zahlen beenden keinen Satz.
-const ABKUERZUNG = /(?<![\p{L}\p{N}])(?:\p{L}|bzw|ca|etc|usw|vgl|ggf|sog|inkl|evtl|Nr|Abs|Abschn|\d{1,2})\.$/u;
-// Nach „usw.“, „etc.“ oder einer Zahl beginnt mit diesen Wörtern doch ein neuer Satz.
-const KANN_SATZ_BEENDEN = /(?<![\p{L}\p{N}])(?:etc|usw|\d{1,2})\.$/u;
-const SATZANFANG = /^\s+(?:Der|Die|Das|Er|Sie|Es|Ein|Eine|Dann|Danach|Damit|Dabei|So|Und|Aber|Wer|Wenn|Man|Wir|Heute)(?!\p{L})/u;
+// Punkte nach diesen Abkürzungen beenden keinen Satz. Einzelne Buchstaben zählen nur in diesen festen Verbindungen dazu.
+const FESTE_ABKUERZUNG = /(?<![\p{L}\p{N}])(?:z\. ?B|d\. ?h|u\. ?a|o\. ?ä|v\. ?a|z\. ?T|u\. ?U|s\. ?o|s\. ?u|i\. ?d\. ?R|bzw|ca|vgl|ggf|sog|inkl|evtl|Nr|Abs|Abschn)\./giu;
+const MONAT = 'Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember';
+// Ordnungszahl: vor einem Monat oder nach Artikel und Präposition („der 2. Schritt“), nicht aber „Schritt 3. Danach“.
+const ORDNUNGSZAHL = new RegExp(`(?<!\\p{L})(?:(?:der|die|das|den|dem|des|am|im|zum|zur|vom|beim|ab|bis|ein|eine|einem|einen|jeder|jedes|jede)\\s+\\d{1,2}|\\d{1,2}(?=\\.\\s+(?:${MONAT})(?!\\p{L})))\\.`, 'giu');
 
 export function zaehleSaetze(text) {
+  const ohnePunkte = (treffer) => treffer.replaceAll('.', '');
+  const bereinigt = text.replace(FESTE_ABKUERZUNG, ohnePunkte).replace(ORDNUNGSZAHL, ohnePunkte);
   let anzahl = 0;
   let beginn = 0;
-  for (const ende of text.matchAll(/[.!?…]+["“”»«)\]]*(?=\s|$)/gu)) {
+  for (const ende of bereinigt.matchAll(/[.!?…]+["“”»«)\]]*(?=\s|$)/gu)) {
     const nach = ende.index + ende[0].length;
-    const bisher = text.slice(beginn, nach);
-    const rest = text.slice(nach);
-    if (ABKUERZUNG.test(bisher) && !(KANN_SATZ_BEENDEN.test(bisher) && SATZANFANG.test(rest))) continue;
+    // Klein geht es im selben Satz weiter, etwa nach „usw.“ oder „etc.“.
+    if (/^\s+\p{Ll}/u.test(bereinigt.slice(nach))) continue;
     anzahl += 1;
     beginn = nach;
   }
   // Ein Rest ohne Satzzeichen zählt als Satz.
-  return anzahl + (/[\p{L}\p{N}]/u.test(text.slice(beginn)) ? 1 : 0);
+  return anzahl + (/[\p{L}\p{N}]/u.test(bereinigt.slice(beginn)) ? 1 : 0);
 }
 
 const woerter = (bloecke) => bloecke.join(' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
@@ -188,7 +189,8 @@ function datumsfehler(text, heute) {
 
 function entwurfsfehler(href, status) {
   const adresse = new URL(href);
-  if (!/(^|\.)ietf\.org$/.test(adresse.hostname) || !adresse.pathname.includes('draft-')) return null;
+  // Entwürfe liegen auch auf httpwg.org, rfc-editor.org oder github.io; ihr Name beginnt immer mit „draft-“.
+  if (!/\/draft-[a-z0-9]+-/i.test(adresse.pathname)) return null;
   const version = adresse.pathname.match(/draft-[a-z0-9-]*?[-/](\d{2})(?=$|[/.])/i)?.[1];
   const genannt = status.match(/Version\s+(\d+)/)?.[1];
   const passt = genannt !== undefined && (version === undefined || Number(genannt) === Number(version));
