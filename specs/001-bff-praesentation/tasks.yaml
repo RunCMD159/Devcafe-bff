@@ -24,7 +24,7 @@ tasks:
     depends_on: []
     owns: ["tools/praesentation/package.json", "tools/praesentation/pnpm-lock.yaml", "tools/praesentation/pnpm-workspace.yaml", "tools/praesentation/.npmrc", ".gitignore"]
     model_hint: sonnet
-    status: todo
+    status: done
     gate: "pnpm -C tools/praesentation install --frozen-lockfile && pnpm -C tools/praesentation audit --audit-level high"
     notes: >-
       Exakte Versionen aus plan.md: marked 18.4.2, mermaid 12.4.1, playwright-core 1.66.1, axe-core 4.14.1 (dev).
