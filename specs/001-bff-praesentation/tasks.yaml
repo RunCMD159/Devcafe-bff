@@ -1,0 +1,230 @@
+# Aufgabenliste. Neben git die einzige Quelle für den Status.
+# status: todo | doing | done | blocked
+# model_hint: haiku (mechanisch) | sonnet (Texte, Logik, Tests); Subagenten nie mit Opus.
+# owns: Pfade, die eine Aufgabe ändern darf. In einer Welle überschneiden sie sich nicht (Welle 0 läuft nacheinander).
+# Nachverfolgung inkl. manueller Prüfungen: trace.mjs specs/001-bff-praesentation --tests '(\.test\.mjs|abnahme\.md)$'
+#
+# Gilt für alle Inhaltsaufgaben:
+#   - Deutsch, Begriffe wie im Abschnitt "Begriffe" der spec.md, Zielseite siehe plan.md.
+#   - Normative Sicherheitsaussagen nur mit Verweis auf quellen.md (REQ-017). Fehlt dort eine Quelle, im Bericht melden.
+#   - Fehlt ein Fachbegriff in glossar.md, ebenfalls melden, die Datei nicht selbst ändern.
+#   - Diagramme als Mermaid mit accTitle und accDescr, Kernaussage zusätzlich im Text (NFR-005).
+#   - Nach Fertigstellung den Platzhalter-Vermerk der Datei entfernen, damit die Inhaltsregeln greifen.
+#   - Nur erfundene Daten, keine echten Tokens oder Hostnamen (NFR-004).
+feature: 001-bff-praesentation
+spec_version: 2
+gate_cmd: "pnpm -C tools/praesentation gate"
+
+tasks:
+  # Welle 0: Grundlage (nacheinander)
+  - id: T-001
+    wave: 0
+    title: Abgesichertes Werkzeugpaket für den Export anlegen
+    req: [NFR-002]
+    depends_on: []
+    owns: ["tools/praesentation/package.json", "tools/praesentation/pnpm-lock.yaml", "tools/praesentation/pnpm-workspace.yaml", "tools/praesentation/.npmrc", ".gitignore"]
+    model_hint: sonnet
+    status: todo
+    gate: "pnpm -C tools/praesentation install --frozen-lockfile && pnpm -C tools/praesentation audit --audit-level high"
+    notes: >-
+      Exakte Versionen aus plan.md: marked 18.4.2, mermaid 12.4.1, playwright-core 1.66.1, axe-core 4.14.1 (dev).
+      minimumReleaseAge 10080, strictDepBuilds, trustPolicy no-downgrade, blockExoticSubdeps, ignore-scripts,
+      packageManager und engines fixiert. Skripte: test, export, gate (test und export), scan (audit und Gitleaks-Container
+      mit Digest), check:quellen. Lockfile auf unerwartete Quellen prüfen. Schlägt eine Regel an: melden, nicht lockern.
+      Benötigt Netzwerk für Pakete.
+
+  - id: T-002
+    wave: 0
+    title: Durchstich von einem Markdown-Kapitel mit Diagramm bis zu HTML und PDF
+    req: [REQ-021, REQ-022]
+    depends_on: [T-001]
+    owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "pnpm -C tools/praesentation test"
+    notes: >-
+      Benötigt den einmaligen Chromium-Download über playwright-core (Freigabe vorher einholen). Dabei klären, ob der
+      Download auf Integrität geprüft wird; sonst eigene Prüfsumme festhalten. Testkapitel mit realistischem Login-Ablauf,
+      breiter Tabelle und Codeblock. Mermaid in Chromium mit gesperrtem Netzwerk und securityLevel strict rendern.
+      Menschliche Prüfung danach: Ist das Diagramm im PDF gut lesbar? Erst dann weiter.
+
+  - id: T-003
+    wave: 0
+    title: Export um Navigation, Gesamt-PDF und Abbruch bei Fehlern ergänzen
+    req: [REQ-021, REQ-022, REQ-023, REQ-024, NFR-003]
+    depends_on: [T-002]
+    owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "pnpm -C tools/praesentation test"
+    notes: >-
+      Reihenfolge aus der Kapitelliste der README.md; nicht gelistete Kapitel sind ein Fehler. Interne Links samt
+      Sprungmarken prüfen. Abbruch mit Fehlerstatus, Datei und Ursache. dist/praesentation erst nach vollständigem Erfolg
+      ersetzen. Kein JavaScript in der Ausgabe, Content Security Policy, Test auf 0 externe Anfragen.
+      Negativfälle zuerst als Tests schreiben.
+
+  - id: T-004
+    wave: 0
+    title: Barrierefreiheit und vollständige Darstellung automatisch prüfen
+    req: [REQ-022, NFR-005]
+    depends_on: [T-003]
+    owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "pnpm -C tools/praesentation test"
+    notes: >-
+      axe-core mit WCAG 2.2 AA ohne Verstöße auf jeder Seite. Im Drucklayout A4 darf nichts abgeschnitten sein.
+      Diagramm ohne accTitle oder accDescr ist ein Exportfehler. Browser in den Tests gemeinsam nutzen, damit sie kurz bleiben.
+
+  - id: T-005
+    wave: 0
+    title: Kapitelgerüst und automatische Inhaltsregeln anlegen
+    req: [REQ-002, REQ-004, REQ-013, REQ-015, REQ-018, NFR-001, NFR-007]
+    depends_on: [T-004]
+    owns: ["docs/praesentation/**", "tools/praesentation/inhalt.test.mjs", "tools/praesentation/inhaltsregeln.mjs"]
+    model_hint: sonnet
+    status: todo
+    notes: >-
+      Alle Seiten aus plan.md mit Titel und Platzhalter-Vermerk anlegen, Kapitelliste in README.md. Regeln als Funktionen
+      mit eigenen kleinen Testquellen. Auf echte Seiten nur anwenden, wenn der Vermerk entfernt ist. Regeln: Minutenangabe
+      und Link je Abschnitt (Summe nur als Hinweis, da Richtwert), veraltete Verfahren markiert, ELI5 höchstens 5 Sätze,
+      Supply-Chain-Verweis höchstens 150 Wörter, Entwürfe mit Version. Prüfdatum höchstens 30 Tage alt nur in check:quellen.
+
+  - id: T-006
+    wave: 0
+    title: Quellenverzeichnis und Glossar anhand der Primärquellen schreiben
+    req: [REQ-017, REQ-018, NFR-006, NFR-007]
+    depends_on: [T-005]
+    owns: ["docs/praesentation/quellen.md", "docs/praesentation/glossar.md"]
+    model_hint: sonnet
+    status: todo
+    notes: >-
+      RFC 10017 (vor allem Abschnitte 5.1.4, 6.1 bis 6.3 und 7), RFC 9700 und RFC 8252 im Wortlaut lesen, dazu passende
+      OWASP Cheat Sheets und die Curity-Beschreibung des Token-Handler-Patterns. Abschnitt 6.1.3 von RFC 10017 lag bisher nur
+      als Zusammenfassung vor. Je Quelle Titel, Link, Status, Prüfdatum und relevante Abschnitte mit MUST/SHOULD-Aussagen.
+      BCP-Nummer von RFC 10017 ist ungeklärt und wird nur nach Prüfung genannt. Benötigt Netzwerk.
+
+  # Welle 1: Inhalte (parallel)
+  - id: T-007
+    wave: 1
+    title: Kapitel 1 Sicherheitsmechanismen schreiben
+    req: [REQ-003, REQ-004, REQ-013, REQ-017]
+    depends_on: [T-006]
+    owns: ["docs/praesentation/01-sicherheitsmechanismen.md"]
+    model_hint: sonnet
+    status: todo
+    notes: "Vergleichstabelle, veraltete Verfahren, ELI5 und Alltagsvergleich zu Token-Diebstahl. Richtwert 7 Minuten."
+
+  - id: T-008
+    wave: 1
+    title: Kapitel 2 Token Handler und Kapitel 3 Backend for Frontend schreiben
+    req: [REQ-005, REQ-006, REQ-007, REQ-011, REQ-013, REQ-017]
+    depends_on: [T-006]
+    owns: ["docs/praesentation/02-token-handler.md", "docs/praesentation/03-backend-for-frontend.md"]
+    model_hint: sonnet
+    status: todo
+    notes: >-
+      Zusammen in einer Aufgabe, damit die Abgrenzung stimmig bleibt. Diagramm: Token Handler als Baustein des BFF.
+      Hinweis auf das Curity-Muster. Verbleibendes Risiko durch Schadcode im Browser nennen. Richtwert je 5 Minuten.
+
+  - id: T-009
+    wave: 1
+    title: Kapitel 4 Entscheidungshilfe mit Vor- und Nachteilen schreiben
+    req: [REQ-008, REQ-009, REQ-011, REQ-017]
+    depends_on: [T-006]
+    owns: ["docs/praesentation/04-entscheidungshilfe.md"]
+    model_hint: sonnet
+    status: todo
+    notes: "Jeder Pfad endet mit genau einer Empfehlung, mindestens einer ohne BFF. Mindestens drei Nachteile. Richtwert 5 Minuten."
+
+  - id: T-010
+    wave: 1
+    title: Kapitel 5 Absicherungen schreiben
+    req: [REQ-010, REQ-011, REQ-015, REQ-017]
+    depends_on: [T-006]
+    owns: ["docs/praesentation/05-absicherungen.md"]
+    model_hint: sonnet
+    status: todo
+    notes: >-
+      Checkliste mit abgewehrter Bedrohung je Punkt. Erklären, wann SameSite allein nicht reicht. BFF nie als Schutz vor XSS
+      bezeichnen. Kurzer Verweis auf Supply Chain und Tests. Richtwert 5 Minuten.
+
+  - id: T-011
+    wave: 1
+    title: Kapitel 6 Mobile Apps schreiben
+    req: [REQ-014, REQ-017]
+    depends_on: [T-006]
+    owns: ["docs/praesentation/06-mobile-apps.md"]
+    model_hint: sonnet
+    status: todo
+    notes: "Kurzer Teil für den Vortrag (Richtwert 3 Minuten), Details als gekennzeichnete Vertiefung."
+
+  - id: T-012
+    wave: 1
+    title: Vertiefung mit den vier Abläufen und kommentierten Beispielen schreiben
+    req: [REQ-012, REQ-016, REQ-017]
+    depends_on: [T-006]
+    owns: ["docs/praesentation/vertiefung-ablaeufe.md"]
+    model_hint: sonnet
+    status: todo
+    notes: "Je ein Diagramm für Login, API-Aufruf, Refresh und Logout. Überall erkennbar, wo Tokens und Cookies liegen."
+
+  # Welle 2: Rahmen (parallel)
+  - id: T-013
+    wave: 2
+    title: Übersichtsseite und Vortragspfad schreiben
+    req: [REQ-001, REQ-002, REQ-007, NFR-001]
+    depends_on: [T-007, T-008, T-009, T-010, T-011, T-012]
+    owns: ["docs/praesentation/README.md", "docs/praesentation/vortragspfad.md"]
+    model_hint: sonnet
+    status: todo
+    notes: "Übersicht ohne Code und Protokollparameter, für Management verständlich. Minuten als Richtwerte kennzeichnen."
+
+  - id: T-014
+    wave: 2
+    title: Demo-Ablauf als Vorgabe für die Demoprojekte schreiben
+    req: [REQ-019]
+    depends_on: [T-008, T-010, T-012]
+    owns: ["docs/praesentation/07-live-demo.md"]
+    model_hint: sonnet
+    status: todo
+    notes: >-
+      Je Schritt Aktion, erwartetes Ergebnis und Aussage. Ein Schritt zeigt, dass JavaScript keine Tokens lesen kann.
+      Richtwert 10 Minuten. Bilder folgen in T-017.
+
+  - id: T-015
+    wave: 2
+    title: Checkliste für die manuelle Abnahme anlegen
+    req: [REQ-001, REQ-003, REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-011, REQ-012, REQ-014, REQ-016, REQ-017, REQ-019, REQ-020, NFR-001, NFR-002, NFR-004, NFR-005, NFR-006]
+    depends_on: [T-006]
+    owns: ["specs/001-bff-praesentation/abnahme.md"]
+    model_hint: haiku
+    status: todo
+    notes: "Akzeptanzkriterien aus spec.md mit ID, Feld für Ergebnis, Prüfer:in und Datum. Punkte mit Demo getrennt aufführen."
+
+  # Welle 3: Abnahme ohne Demo
+  - id: T-016
+    wave: 3
+    title: Präsentation gesamt prüfen und Unstimmigkeiten beheben
+    req: [REQ-011, REQ-017, NFR-002, NFR-003, NFR-004, NFR-005, NFR-006]
+    depends_on: [T-013, T-014, T-015]
+    owns: ["docs/praesentation/**", "specs/001-bff-praesentation/abnahme.md"]
+    model_hint: sonnet
+    status: todo
+    notes: >-
+      Gemeldete Quellen und Begriffe nachtragen, Aussagen kapitelübergreifend abgleichen, keine Platzhalter mehr (außer Bilder
+      in Kapitel 7). Zusätzlich zum Gate das Skript scan ausführen; benötigt Netzwerk und Freigabe für das Gitleaks-Image.
+      Menschliche Prüfung danach: fachliches Review und Verständnistest der Übersichtsseite mit zwei Personen.
+
+  # Welle 4: erst nach den Demoprojekten
+  - id: T-017
+    wave: 4
+    title: Demo-Ersatz ergänzen und Probelauf auswerten
+    req: [REQ-019, REQ-020, NFR-001, NFR-004, NFR-007]
+    depends_on: [T-016]
+    owns: ["docs/praesentation/**", "specs/001-bff-praesentation/abnahme.md"]
+    model_hint: sonnet
+    status: blocked
+    notes: >-
+      Blockiert, bis die Demoprojekte laufen. Je Demo-Schritt ein Screenshot oder eine Aufzeichnung, offline nutzbar und ohne
+      echte Daten. Den Probelauf führt ein Mensch durch. Vor dem Vortrag check:quellen ausführen.
