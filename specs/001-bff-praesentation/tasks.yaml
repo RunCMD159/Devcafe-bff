@@ -70,7 +70,7 @@ tasks:
     depends_on: [T-003]
     owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
     model_hint: sonnet
-    status: todo
+    status: done
     gate: "pnpm -C tools/praesentation test"
     notes: >-
       axe-core mit WCAG 2.2 AA ohne Verstöße auf jeder Seite. Im Drucklayout A4 darf nichts abgeschnitten sein.
@@ -83,7 +83,7 @@ tasks:
     depends_on: [T-004]
     owns: ["docs/praesentation/**", "tools/praesentation/inhalt.test.mjs", "tools/praesentation/inhaltsregeln.mjs"]
     model_hint: sonnet
-    status: todo
+    status: doing
     notes: >-
       Alle Seiten aus plan.md mit Titel und Platzhalter-Vermerk anlegen, Kapitelliste in README.md. Regeln als Funktionen
       mit eigenen kleinen Testquellen. Auf echte Seiten nur anwenden, wenn der Vermerk entfernt ist. Regeln: Minutenangabe

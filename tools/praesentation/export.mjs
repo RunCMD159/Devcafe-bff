@@ -27,6 +27,16 @@ const MERMAID_EINSTELLUNGEN = {
   },
 };
 
+// Inhaltsbreite von A4 bei 15 mm Rand in CSS-Pixeln (96 dpi); muss zu @page in style.css passen.
+const A4_INHALT_PX = Math.round(((210 - 2 * 15) / 25.4) * 96);
+// Darunter ist ein Diagramm auf Papier nicht mehr lesbar. Niemand merkt das beim Export, daher bricht er ab.
+const MIN_SCHRIFT_PT = 8;
+// Mermaid schreibt Texte mit etwa 16 px. So weit darf ein Diagramm am Bildschirm schrumpfen (ergibt 12 px),
+// darunter rollt stattdessen seine Figur quer.
+const MIN_MASSSTAB_BILDSCHIRM = 0.75;
+// Der Punkt kommt in keinem Überschriften-Anker vor, daher ist die ID nie doppelt.
+const INHALT_ID = 'haupt.inhalt';
+
 // Kennzeichnet einen Ordner als eigene Ausgabe; nur solche werden ersetzt.
 const MARKE = '.praesentation-export';
 const UEBERSICHT = 'README.md';
@@ -193,8 +203,10 @@ function sammle(tokens, typ) {
   return treffer;
 }
 
+const kapitelUeberschrift = (tokens) => tokens.findIndex((t) => t.type === 'heading' && t.depth === 2 && t.text.trim() === 'Kapitel');
+
 function leseKapitelliste(tokens, fehler) {
-  const start = tokens.findIndex((t) => t.type === 'heading' && t.depth === 2 && t.text.trim() === 'Kapitel');
+  const start = kapitelUeberschrift(tokens);
   const danach = start < 0 ? [] : tokens.slice(start + 1);
   const ende = danach.findIndex((t) => t.type === 'heading');
   const liste = danach.slice(0, ende < 0 ? danach.length : ende).find((t) => t.type === 'list');
@@ -323,7 +335,26 @@ function rumpf(k, ausgabe) {
   for (const link of k.links) link.token.href = link[ausgabe];
   // Der Renderer füllt die Liste bei jedem Durchlauf neu.
   k.diagramme.length = 0;
-  return k.marked.parser(k.tokens);
+  return k.marked.parser(ausgabe === 'druck' && k.datei === UEBERSICHT ? ohneTitelUndKapitelliste(k.tokens) : k.tokens);
+}
+
+// Im Druck stehen Titel und Verzeichnis schon auf der Titelseite; der übrige Text der Übersicht bleibt.
+function ohneTitelUndKapitelliste(tokens) {
+  const titel = tokens.find((t) => t.type === 'heading' && t.depth === 1);
+  const start = kapitelUeberschrift(tokens);
+  const liste = tokens.slice(start + 1).find((t) => t.type === 'list');
+  return tokens.filter((t) => t !== titel && t !== tokens[start] && t !== liste);
+}
+
+// Sprungziele für die im Druck ausgelassenen Überschriften der Übersicht.
+function ersatzziele(uebersicht) {
+  const titel = uebersicht.tokens.find((t) => t.type === 'heading' && t.depth === 1);
+  const kapitelliste = uebersicht.tokens[kapitelUeberschrift(uebersicht.tokens)];
+  const id = (token) => {
+    const treffer = uebersicht.anker.find((a) => a.token === token);
+    return treffer ? ` id="${maskiere(`${uebersicht.praefix}-${treffer.anker}`)}"` : '';
+  };
+  return { titel: id(titel), verzeichnis: id(kapitelliste) };
 }
 
 async function rendereDiagramme(browser, kapitel) {
@@ -339,19 +370,26 @@ async function rendereDiagramme(browser, kapitel) {
   try {
     // mermaid ist fremder Code mit vielen Abhängigkeiten und bekommt deshalb kein Netzwerk.
     await seite.route('**/*', (route) => route.abort());
+    // Ein Skriptfehler beim Laden bliebe sonst stumm und zeigte sich erst als irreführender Folgefehler.
+    const ladefehler = [];
+    seite.on('pageerror', (e) => ladefehler.push(e.message));
     await seite.addScriptTag({ path: MERMAID });
+    if (!(await seite.evaluate(() => Boolean(globalThis.mermaid)))) {
+      throw new Error(`mermaid ließ sich im Browser nicht laden: ${ladefehler.join('; ') || 'keine Fehlermeldung'}`);
+    }
     await seite.evaluate((einstellungen) => {
       globalThis.mermaid.initialize(einstellungen);
     }, MERMAID_EINSTELLUNGEN);
     for (const k of kapitel) {
       for (const [nummer, quelltext] of k.diagramme.entries()) {
-        const { svg, meldung } = await seite.evaluate(rendereImBrowser, [`${k.praefix}_diagramm_${nummer}`, quelltext]);
+        const { svg, titel, meldung } = await seite.evaluate(rendereImBrowser, [diagrammId(k, nummer), quelltext, MIN_MASSSTAB_BILDSCHIRM]);
         if (meldung) {
           fehler.push(`${k.datei}: Diagramm ${nummer + 1}: ${meldung}`);
           continue;
         }
         // Ersetzungsfunktion statt Text, damit „$“ im SVG nicht als Muster gilt.
-        const figur = () => `<figure class="diagramm">${svg}</figure>\n`;
+        // Die Figur kann am Bildschirm quer rollen und ist deshalb per Tastatur erreichbar und benannt.
+        const figur = () => `<figure class="diagramm" tabindex="0" aria-label="Diagramm: ${maskiere(titel)}">${svg}</figure>\n`;
         k.seite = k.seite.replace(platzhalter(nummer), figur);
         k.druck = k.druck.replace(platzhalter(nummer), figur);
       }
@@ -362,8 +400,10 @@ async function rendereDiagramme(browser, kapitel) {
   if (fehler.length) abbrechen(fehler);
 }
 
+const diagrammId = (k, nummer) => `${k.praefix}_diagramm_${nummer}`;
+
 // Läuft im Browser. Externe Bilder in einem Diagramm blieben wegen der CSP unsichtbar und sind daher ein Fehler.
-async function rendereImBrowser([id, quelltext]) {
+async function rendereImBrowser([id, quelltext, minMassstab]) {
   try {
     const { svg } = await globalThis.mermaid.render(id, quelltext);
     const vorlage = document.createElement('template');
@@ -371,7 +411,20 @@ async function rendereImBrowser([id, quelltext]) {
     const fremd = [...vorlage.content.querySelectorAll('img, image')]
       .map((b) => b.getAttribute('src') ?? b.getAttribute('href') ?? b.getAttribute('xlink:href'))
       .find((q) => q && !q.startsWith('data:'));
-    return fremd ? { meldung: `Bild von außerhalb ist nicht erlaubt: ${fremd}` } : { svg };
+    if (fremd) return { meldung: `Bild von außerhalb ist nicht erlaubt: ${fremd}` };
+    // Mermaid schreibt accTitle und accDescr als <title> und <desc> und verweist darauf.
+    const bild = vorlage.content.querySelector('svg');
+    const text = (attribut) => vorlage.content.getElementById(bild.getAttribute(attribut))?.textContent.trim();
+    const titel = text('aria-labelledby');
+    const fehlend = [!titel && 'accTitle', !text('aria-describedby') && 'accDescr'].filter(Boolean);
+    if (fehlend.length) return { meldung: `Textbeschreibung fehlt: ${fehlend.join(' und ')}` };
+    // Als Bild mit Name und Beschreibung, statt jedes Textstück einzeln vorzulesen.
+    bild.setAttribute('role', 'img');
+    bild.removeAttribute('aria-roledescription');
+    // Die CSS-Variable wirkt nur am Bildschirm, der Druck passt das Diagramm immer ein.
+    const breite = Number(bild.getAttribute('viewBox')?.split(/[\s,]+/)[2]) || 0;
+    bild.style.setProperty('--mindestbreite', `${Math.round(breite * minMassstab)}px`);
+    return { svg: vorlage.innerHTML, titel };
   } catch (fehler) {
     return { meldung: fehler.message };
   }
@@ -395,7 +448,8 @@ async function schreibeSeiten(kapitel, ordner) {
   await copyFile(STYLE, path.join(ordner, 'style.css'));
   for (const [i, k] of kapitel.entries()) {
     const { oben, unten } = navigation(kapitel, i);
-    await writeFile(path.join(ordner, `${k.name}.html`), seite(k.titel, `<main>\n${k.seite}</main>\n${unten}`, oben));
+    const kopf = `<a class="sprunglink" href="#${INHALT_ID}">Zum Inhalt springen</a>\n${oben}`;
+    await writeFile(path.join(ordner, `${k.name}.html`), seite(k.titel, `<main id="${INHALT_ID}" tabindex="-1">\n${k.seite}</main>\n${unten}`, kopf));
   }
 }
 
@@ -403,11 +457,13 @@ async function schreibePdf(browser, kapitel, ordner) {
   const druck = path.join(ordner, 'druck.html');
   const titel = kapitel[0].titel;
   const verzeichnis = kapitel.map((k) => `<li><a href="#${k.praefix}">${maskiere(k.titel)}</a></li>`).join('\n');
-  const inhalt = kapitel.map((k) => `<section class="kapitel" id="${k.praefix}">\n${k.druck}</section>`).join('\n');
+  // Ohne Leerraum, damit eine leere Übersicht für CSS „:empty“ ist und keine leere Seite erzeugt.
+  const inhalt = kapitel.map((k) => `<section class="kapitel" id="${k.praefix}">${k.druck.trim()}</section>`).join('\n');
+  const ziele = ersatzziele(kapitel[0]);
   await writeFile(druck, seite(titel, `<main>
 <section class="titelseite">
-<h1>${maskiere(titel)}</h1>
-<nav aria-label="Inhaltsverzeichnis">
+<h1${ziele.titel}>${maskiere(titel)}</h1>
+<nav aria-label="Inhaltsverzeichnis"${ziele.verzeichnis}>
 <h2>Inhalt</h2>
 <ol>
 ${verzeichnis}
@@ -416,13 +472,40 @@ ${verzeichnis}
 </section>
 ${inhalt}
 </main>`));
-  const s = await browser.newPage();
+  const s = await browser.newPage({ viewport: { width: A4_INHALT_PX, height: 1000 } });
   try {
+    await s.emulateMedia({ media: 'print' });
     await s.goto(pathToFileURL(druck).href);
+    await pruefeSchriftgroessen(s, kapitel);
     await s.pdf({ path: path.join(ordner, 'praesentation.pdf'), format: 'A4', preferCSSPageSize: true, printBackground: true, tagged: true, outline: true });
   } finally {
     await s.close();
   }
+}
+
+// Misst im Drucklayout, wie klein die Beschriftungen nach dem Einpassen auf die Seite werden.
+async function pruefeSchriftgroessen(s, kapitel) {
+  const gemessen = new Map(await s.evaluate(() => [...document.querySelectorAll('figure.diagramm > svg')].map((svg) => {
+    // Beschriftungen stehen je nach Diagrammart in SVG-Text oder in HTML innerhalb von foreignObject.
+    // Die kleinen Schrittnummern in Sequenzdiagrammen sind bewusst kleiner und nicht sinntragend.
+    const groessen = [...svg.querySelectorAll('*')]
+      .filter((e) => !e.closest('style, title, desc, defs, marker, symbol, .sequenceNumber'))
+      .filter((e) => [...e.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.textContent.trim()))
+      .map((e) => parseFloat(getComputedStyle(e).fontSize) * (e.closest('foreignObject') ?? e).getScreenCTM().a);
+    // CSS-Pixel in Punkt.
+    return [svg.id, groessen.length ? Math.min(...groessen) * 0.75 : null];
+  })));
+  const fehler = [];
+  for (const k of kapitel) {
+    for (const nummer of k.diagramme.keys()) {
+      const punkt = gemessen.get(diagrammId(k, nummer));
+      if (punkt !== null && !(punkt >= MIN_SCHRIFT_PT)) {
+        const groesse = punkt?.toFixed(1).replace('.', ',') ?? 'unbekannt';
+        fehler.push(`${k.datei}: Diagramm ${nummer + 1}: Schrift auf A4 nur ${groesse} pt, nötig sind ${MIN_SCHRIFT_PT} pt. Diagramm schmaler oder kürzer aufbauen.`);
+      }
+    }
+  }
+  if (fehler.length) abbrechen(fehler);
 }
 
 const maskiere = (text) => text.replace(/[&<>"]/g, (z) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[z]);
