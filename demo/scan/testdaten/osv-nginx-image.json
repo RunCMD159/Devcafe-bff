@@ -1,0 +1,790 @@
+{
+ "results": [
+  {
+   "source": {
+    "path": "/lib/apk/db/installed",
+    "type": "os"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "alpine-baselayout",
+      "os_package_name": "alpine-baselayout",
+      "version": "3.7.2-r1",
+      "ecosystem": "Alpine:v3.24",
+      "purl": "pkg:apk/alpine/alpine-baselayout@3.7.2-r1?arch=x86_64&distro=3.24.4&origin=alpine-baselayout",
+      "commit": "60a7585bbab2fa0f762504eb617dbca90216e31f",
+      "image_origin_details": {
+       "index": 0
+      }
+     }
+    },
+    {
+     "package": {
+      "name": "alpine-baselayout",
+      "os_package_name": "alpine-baselayout-data",
+      "version": "3.7.2-r1",
+      "ecosystem": "Alpine:v3.24",
+      "purl": "pkg:apk/alpine/alpine-baselayout-data@3.7.2-r1?arch=x86_64&distro=3.24.4&origin=alpine-baselayout",
+      "commit": "60a7585bbab2fa0f762504eb617dbca90216e31f",
+      "image_origin_details": {
+       "index": 0
+      }
+     }
+    },
+    {
+     "package": {
+      "name": "busybox",
+      "os_package_name": "busybox",
+      "version": "1.37.0-r31",
+      "ecosystem": "Alpine:v3.24",
+      "purl": "pkg:apk/alpine/busybox@1.37.0-r31?arch=x86_64&distro=3.24.4&origin=busybox",
+      "commit": "c3ef5d10e6ef6528852c51f0564963e2f8c1be19",
+      "image_origin_details": {
+       "index": 0
+      }
+     },
+     "groups": [
+      {
+       "ids": [
+        "ALPINE-CVE-2025-60876"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2025-60876"
+       ],
+       "max_severity": "6.5"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-124747"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-124747"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-140044"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-140044"
+       ],
+       "max_severity": "8.7"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38753"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38753"
+       ],
+       "max_severity": "4.9"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38754"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38754"
+       ],
+       "max_severity": "5.1"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38755"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38755"
+       ],
+       "max_severity": "2.9"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "id": "ALPINE-CVE-2025-60876",
+       "upstream": [
+        "CVE-2025-60876"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-124747",
+       "upstream": [
+        "CVE-2026-124747"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-140044",
+       "upstream": [
+        "CVE-2026-140044"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r32"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38753",
+       "upstream": [
+        "CVE-2026-38753"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r34"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38754",
+       "upstream": [
+        "CVE-2026-38754"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r33"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38755",
+       "upstream": [
+        "CVE-2026-38755"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "busybox",
+      "os_package_name": "busybox-binsh",
+      "version": "1.37.0-r31",
+      "ecosystem": "Alpine:v3.24",
+      "purl": "pkg:apk/alpine/busybox-binsh@1.37.0-r31?arch=x86_64&distro=3.24.4&origin=busybox",
+      "commit": "c3ef5d10e6ef6528852c51f0564963e2f8c1be19",
+      "image_origin_details": {
+       "index": 0
+      }
+     },
+     "groups": [
+      {
+       "ids": [
+        "ALPINE-CVE-2025-60876"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2025-60876"
+       ],
+       "max_severity": "6.5"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-124747"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-124747"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-140044"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-140044"
+       ],
+       "max_severity": "8.7"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38753"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38753"
+       ],
+       "max_severity": "4.9"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38754"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38754"
+       ],
+       "max_severity": "5.1"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38755"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38755"
+       ],
+       "max_severity": "2.9"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "id": "ALPINE-CVE-2025-60876",
+       "upstream": [
+        "CVE-2025-60876"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-124747",
+       "upstream": [
+        "CVE-2026-124747"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-140044",
+       "upstream": [
+        "CVE-2026-140044"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r32"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38753",
+       "upstream": [
+        "CVE-2026-38753"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r34"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38754",
+       "upstream": [
+        "CVE-2026-38754"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r33"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38755",
+       "upstream": [
+        "CVE-2026-38755"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "busybox",
+      "os_package_name": "ssl_client",
+      "version": "1.37.0-r31",
+      "ecosystem": "Alpine:v3.24",
+      "purl": "pkg:apk/alpine/ssl_client@1.37.0-r31?arch=x86_64&distro=3.24.4&origin=busybox",
+      "commit": "c3ef5d10e6ef6528852c51f0564963e2f8c1be19",
+      "image_origin_details": {
+       "index": 0
+      }
+     },
+     "groups": [
+      {
+       "ids": [
+        "ALPINE-CVE-2025-60876"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2025-60876"
+       ],
+       "max_severity": "6.5"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-124747"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-124747"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-140044"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-140044"
+       ],
+       "max_severity": "8.7"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38753"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38753"
+       ],
+       "max_severity": "4.9"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38754"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38754"
+       ],
+       "max_severity": "5.1"
+      },
+      {
+       "ids": [
+        "ALPINE-CVE-2026-38755"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-38755"
+       ],
+       "max_severity": "2.9"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "id": "ALPINE-CVE-2025-60876",
+       "upstream": [
+        "CVE-2025-60876"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-124747",
+       "upstream": [
+        "CVE-2026-124747"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-140044",
+       "upstream": [
+        "CVE-2026-140044"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r32"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38753",
+       "upstream": [
+        "CVE-2026-38753"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r34"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38754",
+       "upstream": [
+        "CVE-2026-38754"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r33"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "ALPINE-CVE-2026-38755",
+       "upstream": [
+        "CVE-2026-38755"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "busybox",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.37.0-r35"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "zlib",
+      "os_package_name": "zlib",
+      "version": "1.3.2-r1",
+      "ecosystem": "Alpine:v3.24",
+      "purl": "pkg:apk/alpine/zlib@1.3.2-r1?arch=x86_64&distro=3.24.4&origin=zlib",
+      "commit": "0afa2da0e8c8051c6f8f64a7a388e5a259904245",
+      "image_origin_details": {
+       "index": 0
+      }
+     },
+     "groups": [
+      {
+       "ids": [
+        "ALPINE-CVE-2026-4738"
+       ],
+       "aliases": [
+        "ALPINE-CVE-2026-4738"
+       ],
+       "max_severity": "9.4"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "id": "ALPINE-CVE-2026-4738",
+       "upstream": [
+        "CVE-2026-4738"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "zlib",
+          "ecosystem": "Alpine:v3.24"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.4-r0"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

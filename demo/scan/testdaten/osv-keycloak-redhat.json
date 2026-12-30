@@ -1,0 +1,295 @@
+{
+ "results": [
+  {
+   "source": {
+    "path": "/eingang/image.tar",
+    "type": "os"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "glibc",
+      "version": "2.34-290.el9_9.3",
+      "ecosystem": "Red Hat"
+     },
+     "groups": [
+      {
+       "ids": [
+        "RHSA-2026:7316"
+       ],
+       "aliases": [
+        "RHSA-2026:7316"
+       ],
+       "max_severity": "8.1"
+      },
+      {
+       "ids": [
+        "RHSA-2026:116484"
+       ],
+       "aliases": [
+        "RHSA-2026:116484"
+       ],
+       "max_severity": "7.4"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "id": "RHSA-2026:116484",
+       "upstream": [
+        "CVE-2026-146838"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "glibc",
+          "ecosystem": "Red Hat:enterprise_linux:10.3"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0:2.39-147.el10_3.3"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "RHSA-2026:7316",
+       "upstream": [
+        "CVE-2025-15281",
+        "CVE-2026-0861",
+        "CVE-2026-0915",
+        "CVE-2026-3904",
+        "CVE-2026-4437",
+        "CVE-2026-4438"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "glibc",
+          "ecosystem": "Red Hat:hummingbird:1"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0:2.42-11.1.hum1"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "java-21-openjdk-headless",
+      "version": "1:21.0.13.1.2-1.2.el9",
+      "ecosystem": "Red Hat"
+     },
+     "groups": [
+      {
+       "ids": [
+        "RHSA-2026:100568"
+       ],
+       "aliases": [
+        "RHSA-2026:100568"
+       ],
+       "max_severity": "9.8"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "id": "RHSA-2026:100568",
+       "upstream": [
+        "CVE-2026-114938",
+        "CVE-2026-114939",
+        "CVE-2026-114940",
+        "CVE-2026-114941",
+        "CVE-2026-114942",
+        "CVE-2026-114943",
+        "CVE-2026-114944",
+        "CVE-2026-114945",
+        "CVE-2026-114946"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "java-21-openjdk-headless",
+          "ecosystem": "Red Hat:enterprise_linux_eus:10.0"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1:21.0.13.1.2-1.1.el10"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "package": {
+          "name": "java-21-openjdk-headless",
+          "ecosystem": "Red Hat:enterprise_linux_eus:10.2"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1:21.0.13.1.2-1.2.el10"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "package": {
+          "name": "java-21-openjdk-headless",
+          "ecosystem": "Red Hat:enterprise_linux:10.3"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1:21.0.13.1.2-1.2.el10"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "nss",
+      "version": "3.124.0-7.el9_8",
+      "ecosystem": "Red Hat"
+     },
+     "groups": [
+      {
+       "ids": [
+        "RHSA-2026:121541"
+       ],
+       "aliases": [
+        "RHSA-2026:121541"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "RHSA-2026:121554"
+       ],
+       "aliases": [
+        "RHSA-2026:121554"
+       ],
+       "max_severity": "7.5"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "id": "RHSA-2026:121541",
+       "upstream": [
+        "CVE-2026-149235"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "nss",
+          "ecosystem": "Red Hat:rhel_eus:9.8::appstream"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0:3.124.0-8.el9_8"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "package": {
+          "name": "nss",
+          "ecosystem": "Red Hat:enterprise_linux:9::appstream"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0:3.124.0-8.el9_8"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "RHSA-2026:121554",
+       "upstream": [
+        "CVE-2026-149235"
+       ],
+       "affected": [
+        {
+         "package": {
+          "name": "nss",
+          "ecosystem": "Red Hat:enterprise_linux:8::appstream"
+         },
+         "ranges": [
+          {
+           "type": "ECOSYSTEM",
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0:3.124.0-9.el8_10"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
