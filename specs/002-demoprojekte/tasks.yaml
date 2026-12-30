@@ -180,7 +180,7 @@ tasks:
     depends_on: [T-024, T-025]
     owns: ["token-handler/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "./mvnw -B -pl token-handler verify"
     notes: >-
       Tests zu REQ-034 zuerst, weil der eigene Header den Standardschutz ersetzt. Reihenfolge: Session (401), Header (403); das
