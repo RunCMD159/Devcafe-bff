@@ -122,7 +122,7 @@ tasks:
     depends_on: [T-023]
     owns: ["token-handler/src/main/**", "token-handler/src/test/java/de/devcafe/tokenhandler/ablage/**", "token-handler/src/test/java/de/devcafe/tokenhandler/konfiguration/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "./mvnw -B -pl token-handler verify"
     notes: >-
       Schnittstelle nach ADR 0002: anlegen, lesen, atomar ändern (nur bei vorhandener Session), löschen; keine HttpSession.
@@ -136,7 +136,7 @@ tasks:
     depends_on: [T-023]
     owns: ["token-handler/src/test/java/de/devcafe/tokenhandler/testserver/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "./mvnw -B -pl token-handler verify"
     notes: >-
       Hilfsmittel für die genannten REQs, die Prüfungen selbst folgen in T-030 bis T-032. HttpsServer des JDK mit beim Test
