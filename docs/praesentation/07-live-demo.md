@@ -100,7 +100,7 @@ Die Projekte stellen dafür bereit:
 - Anwendung mit Anmelden, Bestellungen laden und Abmelden, ohne Einträge im Browser-Speicher
 - Kein automatischer neuer Login direkt nach dem Logout
 - Statuscodes und Endpunkte wie in der [Vertiefung](vertiefung-ablaeufe.md)
-- Einstellbare, kurze Laufzeit des Access Tokens; Session und Refresh Token gelten länger als die Demo
+- Einstellbare, kurze Laufzeit des Access Token; Session und Refresh Token gelten länger als die Demo
 - Log-Eintrag je Refresh, ohne Token und Session-ID
 
 ## Wenn die Demo ausfällt

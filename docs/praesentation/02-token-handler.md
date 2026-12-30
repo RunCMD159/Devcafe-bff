@@ -26,7 +26,7 @@ Er läuft auf dem Server. Der Browser bekommt statt der Token ein Session-Cookie
 | Access Token | Nicht lesbar: nie oder nur verschlüsselt im Cookie |
 | Refresh Token | Nicht lesbar: nie oder nur verschlüsselt im Cookie |
 | ID Token | Nicht lesbar: nie oder nur verschlüsselt im Cookie |
-| Client-Geheimnis | Nein, es bleibt auf dem Server |
+| Client-Secret | Nein, es bleibt auf dem Server |
 
 „Nicht lesbar für JavaScript“ heißt: Kein Skript der Seite kommt an den Inhalt.
 Je nach Art der Session liegen die Token nur auf dem Server oder verschlüsselt im `HttpOnly`-Cookie.

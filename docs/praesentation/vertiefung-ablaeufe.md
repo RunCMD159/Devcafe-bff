@@ -101,7 +101,7 @@ const antwort = await fetch('/api/bestellungen', {
 if (antwort.status === 401) window.location.assign('/bff/login');
 ```
 
-Nutzt das BFF diesen Weg, muss es den Header bei jeder Anfrage an die API-Endpunkte prüfen ([RFC 10017, 6.1.3.3.2](quellen.md#rfc-10017)). Der Schutz setzt eine enge CORS-Freigabe voraus ([OWASP CSRF, Employing Custom Request Headers](quellen.md#owasp-csrf)).
+Nutzt das BFF diesen Weg, muss es den Header in jeder eingehenden Anfrage prüfen ([RFC 10017, 6.1.3.3.2](quellen.md#rfc-10017)). Seitennavigationen wie der Callback können keinen eigenen Header tragen und brauchen einen anderen Schutz (siehe [Kapitel 5](05-absicherungen.md#csrf-warum-samesite-nicht-immer-reicht)). Der Schutz setzt eine enge CORS-Freigabe voraus ([OWASP CSRF, Employing Custom Request Headers](quellen.md#owasp-csrf)).
 
 ### Prüfung im BFF
 

@@ -2,7 +2,7 @@
 
 Eine Webanwendung mit Login und APIs (Schnittstellen) muss zwei Fragen beantworten: Wer ist angemeldet? Womit darf die Anwendung auf Daten zugreifen?
 
-Bei OAuth 2.0 dienen dazu **Token**, digitale Ausweise. Entscheidend ist, wo sie liegen. Schadcode im Browser hat dieselben Rechte wie der Code der Anwendung ([RFC 10017, 5](quellen.md#rfc-10017)).
+Bei OAuth 2.0 dienen dazu **Token**, digitale Schlüssel. Entscheidend ist, wo sie liegen. Schadcode im Browser hat dieselben Rechte wie der Code der Anwendung ([RFC 10017, 5](quellen.md#rfc-10017)).
 
 ## Vier Mechanismen im Vergleich
 
@@ -11,7 +11,7 @@ Bei OAuth 2.0 dienen dazu **Token**, digitale Ausweise. Entscheidend ist, wo sie
 | Serverseitige Session ohne OAuth | Keine Token; Browser hat nur ein Session-Cookie | Einfacher Aufbau | Kein delegierter API-Zugriff nach OAuth; anfällig für CSRF |
 | OAuth-Client im Browser | Access und Refresh Token im Browser | Kein eigenes Backend nötig | Schadcode kann Token stehlen und neue beschaffen |
 | Token-Mediating Backend | Refresh Token im Backend, Access Token im Browser | Refresh Token bleibt geschützt; Browser ruft APIs direkt auf | Schadcode kann das Access Token stehlen |
-| Backend for Frontend (BFF) | Im BFF, für JavaScript nicht lesbar | Kein Token-Diebstahl im Browser | Jeder API-Aufruf läuft über das BFF; anfällig für CSRF |
+| Backend for Frontend (BFF) | Im BFF oder verschlüsselt im `HttpOnly`-Cookie, für JavaScript nicht lesbar | Kein Token-Diebstahl im Browser | Jeder API-Aufruf läuft über das BFF; anfällig für CSRF |
 
 Bei CSRF löst eine fremde Seite in deinem Namen eine Aktion aus, weil der Browser das Cookie automatisch mitschickt. Das BFF muss das abwehren ([RFC 10017, 6.1.3.3](quellen.md#rfc-10017)).
 

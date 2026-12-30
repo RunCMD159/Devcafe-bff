@@ -210,7 +210,7 @@ tasks:
     depends_on: [T-013, T-014, T-015]
     owns: ["docs/praesentation/**", "specs/001-bff-praesentation/abnahme.md"]
     model_hint: sonnet
-    status: todo
+    status: done
     notes: >-
       Gemeldete Quellen und Begriffe nachtragen, Aussagen kapitelübergreifend abgleichen, keine Platzhalter mehr (außer Bilder
       in Kapitel 7). Zusätzlich zum Gate das Skript scan ausführen; benötigt Netzwerk und Freigabe für das Gitleaks-Image.

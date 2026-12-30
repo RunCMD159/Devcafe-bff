@@ -59,7 +59,7 @@ Die BCP-Nummer 212 ist durch den RFC-Index bestätigt; unter BCP 212 steht neben
 | Das BFF tritt als Confidential Client mit eigenen Zugangsdaten auf. | MUST | 6.1.3.1 |
 | Das BFF nutzt den Authorization Code Grant nach RFC 9700, Abschnitt 2.1.1. | MUST | 6.1.3.1 |
 | Das BFF erneuert abgelaufene Access Token mit dem Refresh Token und authentisiert sich dabei als Client. | Beschreibung | 6.1.2.2 |
-| Es ist sinnvoll, die Session-Laufzeit an die maximale Laufzeit des Refresh Tokens anzugleichen und die Session bei ungültigem Refresh Token zu beenden. | Beschreibung | 6.1.2.2 |
+| Es ist sinnvoll, die Session-Laufzeit an die maximale Laufzeit des Refresh Token anzugleichen und die Session bei ungültigem Refresh Token zu beenden. | Beschreibung | 6.1.2.2 |
 | Serverseitige Sessions werden beim BFF nur für kleine Installationen empfohlen („only recommended in small-scale scenarios“). | Beschreibung | 6.1.2.3 |
 | Bei clientseitigen Sessions genügt das Widerrufen von Access und Refresh Token, um den Zugriff auf geschützte Ressourcen zu beenden. | Beschreibung | 6.1.2.3 |
 
@@ -117,7 +117,7 @@ Die BCP-Nummer 212 ist durch den RFC-Index bestätigt; unter BCP 212 steht neben
 | Der Authorization Server rotiert Refresh Token bei jeder Nutzung oder bindet sie an den Sender. | MUST | 6.3.2.3 |
 | Der Authorization Server setzt eine maximale Laufzeit oder lässt ungenutzte Refresh Token verfallen. | MUST | 6.3.2.3 |
 | Ein rotiertes Refresh Token verlängert eine vorab festgelegte Laufzeit nicht. | MUST NOT | 6.3.2.3 |
-| Die Laufzeit des Refresh Tokens ist an die Session beim Authorization Server gekoppelt. | SHOULD | 6.3.2.3 |
+| Die Laufzeit des Refresh Token ist an die Session beim Authorization Server gekoppelt. | SHOULD | 6.3.2.3 |
 | Der Authorization Server verlangt von Browser-Anwendungen keine Client-Authentisierung mit gemeinsamem Geheimnis. | MUST NOT | 6.3.3.1 |
 | Der Authorization Server verlangt exakte Übereinstimmung der Redirect URI. | MUST | 6.3.3.2.1 |
 

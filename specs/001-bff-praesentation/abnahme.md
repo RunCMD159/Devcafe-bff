@@ -7,6 +7,17 @@
 - **Ausfüllhinweis:** Das Ergebnis ist genau eine Angabe: `offen`, `erfüllt` oder `nicht erfüllt`. Prüfer:in und Datum werden bei jeder Prüfung eingetragen. Solange nichts geprüft ist, bleibt das Ergebnis auf `offen`.
 - **Nummern:** `REQ-001.1` ist das erste Akzeptanzkriterium von REQ-001. NFR haben keine Given/When/Then-Kriterien; ihre Punkte leiten sich aus dem Text der NFR ab.
 
+## Maschinelle Vorprüfung (T-016)
+
+Am 2026-12-30 mit den Befehlen aus dieser Checkliste ausgeführt. Sie ersetzt keine Abnahme; die Ergebnisse unten tragen Prüfer:innen ein.
+
+| Punkt | Befehl | Resultat |
+|---|---|---|
+| Tests und Export | `pnpm -C tools/praesentation gate` | alle Tests bestanden, Export erstellt |
+| NFR-002.3 | `pnpm -C tools/praesentation scan` (Teil `scan:pakete`) | keine bekannten Schwachstellen |
+| NFR-004.1 | `pnpm -C tools/praesentation scan` (Teil `scan:geheimnisse`) | 0 Funde |
+| NFR-007 | `pnpm -C tools/praesentation check:quellen` | alle Prüfdaten höchstens 30 Tage alt |
+
 ## Teil 1: Ohne Demo prüfbar
 
 Diese Punkte lassen sich mit dem fertigen Export und den Kapiteln prüfen, ohne Live-Demo.

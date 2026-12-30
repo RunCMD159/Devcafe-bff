@@ -30,7 +30,7 @@ Der eigene Header `X-CSRF: 1` schließt diese Lücke:
 2. Ein fremdes Skript kann ihn nur nach einer Vorabfrage des Browsers senden (CORS-Preflight).
 3. Das BFF erlaubt fremde Origins dort nicht. Der Browser sendet die eigentliche Anfrage nicht.
 
-Einfache Anfragen wie GET oder Formular-POST kommen ohne Preflight an. Deshalb muss das BFF bei diesem Verfahren den Header in jeder eingehenden Anfrage prüfen ([RFC 10017, 6.1.3.3.2](quellen.md#rfc-10017)). Die CORS-Liste der erlaubten Origins bleibt eng ([OWASP CSRF, Custom Request Headers](quellen.md#owasp-csrf)).
+Einfache Anfragen wie GET oder Formular-POST kommen ohne Preflight an. Deshalb muss das BFF bei diesem Verfahren den Header in jeder eingehenden Anfrage prüfen ([RFC 10017, 6.1.3.3.2](quellen.md#rfc-10017)). Die CORS-Liste der erlaubten Origins bleibt eng ([OWASP CSRF, Employing Custom Request Headers](quellen.md#owasp-csrf)).
 
 Seitennavigationen wie `/bff/login` und `/bff/callback` können keinen eigenen Header tragen. Der Header gilt deshalb für Aufrufe aus dem Frontend-Code. Den Callback muss das BFF anders gegen CSRF schützen, etwa mit PKCE oder `state` ([RFC 9700, 2.1](quellen.md#rfc-9700)).
 
@@ -39,9 +39,9 @@ Seitennavigationen wie `/bff/login` und `/bff/callback` können keinen eigenen H
 ```http
 # Antwort nach dem Login.
 # HttpOnly: Schadcode im Browser soll das Cookie nicht lesen können.
-HTTP/1.1 302 Found
+HTTP/1.1 303 See Other
 Set-Cookie: __Host-session=beispielwert; Path=/; Secure; HttpOnly; SameSite=Strict
-Location: https://app.example.com/
+Location: /
 
 # Späterer API-Aufruf.
 # X-CSRF: Fremde Origins brauchen dafür einen Preflight, den das BFF ablehnt.
@@ -61,7 +61,7 @@ Dagegen hilft, die Ausführung von Schadcode zu verhindern ([RFC 10017, 6.1.4.1]
 - Output Encoding: Fremde Daten werden als Text ausgegeben, nicht als Code ([OWASP XSS, Defense Philosophy](quellen.md#owasp-xss)).
 - CSP als zusätzliche Schicht.
 
-Rate Limiting und Anomalieerkennung im BFF können Missbrauch zusätzlich begrenzen oder sichtbar machen.
+Rate Limiting und Anomalieerkennung im BFF können Missbrauch zusätzlich begrenzen oder sichtbar machen ([RFC 10017, 6.1.4.1](quellen.md#rfc-10017)).
 
 ## Supply Chain und Tests
 

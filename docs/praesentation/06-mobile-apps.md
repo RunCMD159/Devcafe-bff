@@ -68,8 +68,8 @@ Für Loopback ist die IP-Adresse gemeint; `localhost` wird nicht empfohlen
 RFC 8252 stammt von 2017. Der RFC-Index führt keine formale Aktualisierung, spätere Regeln
 gelten aber auch für Apps:
 
-- Der Implicit Grant ist veraltet. Alle Clients sollten ihn nicht nutzen; die Alternative ist der
-  Authorization Code mit PKCE ([RFC 9700, 2.1.1 und 2.1.2](quellen.md#rfc-9700)).
+- Der Implicit Grant ist veraltet. Clients sollten ihn bis auf eng begrenzte Ausnahmen nicht
+  nutzen; die Alternative ist der Authorization Code mit PKCE ([RFC 9700, 2.1.1 und 2.1.2](quellen.md#rfc-9700)).
 - Alle Authorization Server müssen PKCE unterstützen
   ([RFC 9700, 2.1.1](quellen.md#rfc-9700)).
 - Gegen Mix-up-Angriffe nennt RFC 9700 vorrangig den Parameter `iss`; eigene Redirect URIs je

@@ -57,7 +57,7 @@ Dagegen hilft nur, die Ausführung von Schadcode zu verhindern ([RFC 10017, 6.1.
 
 Stell dir eine Person vor, die nur für dich Besorgungen macht.
 Du sagst, was du brauchst, und sie weiß, in welchem Laden es das gibt.
-Die Ausweise für die Läden behält sie bei sich.
+Die Schlüssel für die Läden behält sie bei sich.
 Am Ende bringt sie dir alles passend verpackt.
 
 ### Alltagsvergleich: Backend for Frontend
