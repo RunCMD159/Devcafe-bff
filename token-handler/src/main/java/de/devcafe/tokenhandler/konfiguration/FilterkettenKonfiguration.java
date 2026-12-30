@@ -1,6 +1,10 @@
 package de.devcafe.tokenhandler.konfiguration;
 
+import de.devcafe.tokenhandler.ablage.OffeneLogins;
 import de.devcafe.tokenhandler.ablage.Sitzungen;
+import de.devcafe.tokenhandler.anmeldung.Anmeldung;
+import de.devcafe.tokenhandler.anmeldung.IdentityServerVerbindung;
+import de.devcafe.tokenhandler.anmeldung.Registrierung;
 import de.devcafe.tokenhandler.web.Antworten;
 import de.devcafe.tokenhandler.web.BenutzerController;
 import de.devcafe.tokenhandler.web.CsrfHeaderFilter;
@@ -9,6 +13,9 @@ import de.devcafe.tokenhandler.web.UnzulaessigeAnfrage;
 import jakarta.servlet.DispatcherType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import javax.net.ssl.SSLContext;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -17,7 +24,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -27,8 +33,6 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.security.web.savedrequest.NullRequestCache;
-import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.util.function.SingletonSupplier;
 
@@ -55,13 +59,15 @@ class FilterkettenKonfiguration {
   @Bean(GESCHUETZT)
   @Order(Ordered.HIGHEST_PRECEDENCE + 100)
   SecurityFilterChain geschuetzteKette(HttpSecurity http, TokenHandlerEinstellungen einstellungen,
-      Sitzungen sitzungen) {
+      Sitzungen sitzungen, OffeneLogins logins, IdentityServerVerbindung verbindung) {
+    var registrierung = new Registrierung(einstellungen.issuer(), einstellungen.clientId(),
+        einstellungen.clientSecret(), einstellungen.redirectUri(), einstellungen.scopes(), verbindung);
+    new Anmeldung(sitzungen, logins, einstellungen.offeneLogins().gueltigkeit(), registrierung, verbindung)
+        .einrichten(http);
     var pfade = new ArrayList<>(einstellungen.geschuetztePfade());
     pfade.add("/bff/**");
     // Login und Callback sind Navigationen des Browsers: Sie haben noch keine Session und tragen nie eigene Header.
-    var pfad = PathPatternRequestMatcher.withDefaults();
-    RequestMatcher anmeldung = new OrRequestMatcher(
-        pfad.matcher(HttpMethod.GET, "/bff/login"), pfad.matcher(HttpMethod.GET, "/bff/callback"));
+    var anmeldung = Anmeldung.ohneSitzung();
     return http
         .securityMatcher(pfade.toArray(String[]::new))
         .authorizeHttpRequests(a -> a
@@ -118,6 +124,16 @@ class FilterkettenKonfiguration {
   @ConditionalOnMissingBean(RequestRejectedHandler.class)
   UnzulaessigeAnfrage unzulaessigeAnfrage() {
     return new UnzulaessigeAnfrage();
+  }
+
+  /**
+   * Verbindung zum Identity Server. Vertraut wird dem Truststore der JVM ({@code javax.net.ssl.*}); nur eine Bean namens
+   * {@code tokenHandlerSslContext} ersetzt ihn (für Tests), Zeitlimit und Verbot der Weiterleitung bleiben.
+   */
+  @Bean
+  IdentityServerVerbindung identityServerVerbindung(
+      @Qualifier("tokenHandlerSslContext") ObjectProvider<SSLContext> vertrauen) {
+    return new IdentityServerVerbindung(vertrauen.getIfAvailable());
   }
 
   @Bean

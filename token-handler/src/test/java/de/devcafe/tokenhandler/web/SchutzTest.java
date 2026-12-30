@@ -16,7 +16,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 @SpringBootTest(classes = Testanwendung.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
-        "token-handler.issuer=https://login.example.com/realms/devcafe",
+        "token-handler.issuer=https://127.0.0.1:1/realms/devcafe",
         "token-handler.client-id=bestell-bff",
         "token-handler.client-secret=nur-im-test",
         "token-handler.redirect-uri=https://app.example.com/bff/callback"})
@@ -106,7 +106,7 @@ class SchutzTest extends HttpTest {
 
   @ParameterizedTest
   @CsvSource({"GET,/api/bestellungen", "POST,/api/bestellungen", "GET,/api/unbekannt", "GET,/bff/user",
-      "POST,/bff/logout", "OPTIONS,/api/bestellungen", "POST,/bff/login", "POST,/bff/callback"})
+      "POST,/bff/logout", "OPTIONS,/api/bestellungen", "POST,/bff/login"})
   @DisplayName("REQ-033: Ohne Session antwortet jede Anfrage mit 401, mit und ohne Header, ohne Set-Cookie")
   void ohneSession(String methode, String pfad) throws Exception {
     for (var antwort : java.util.List.of(sende(methode, pfad, null), mitKopf(methode, pfad, null))) {
@@ -218,13 +218,12 @@ class SchutzTest extends HttpTest {
   // --- Ausnahmen und Pfade ------------------------------------------------------------------------------------------
 
   @ParameterizedTest
-  @ValueSource(strings = {"/bff/login", "/bff/callback?code=x&state=y"})
+  @CsvSource({"/bff/login,503", "/bff/callback?code=x&state=y,400"})
   @DisplayName("REQ-033: Login und Callback verlangen weder Session noch Header")
-  void loginUndCallbackAusgenommen(String pfad) throws Exception {
-    // Die Endpunkte selbst folgen mit T-030; bis dahin gibt es dort nichts.
+  void loginUndCallbackAusgenommen(String pfad, int status) throws Exception {
     var antwort = sende("GET", pfad, null);
 
-    assertThat(antwort.statusCode()).isEqualTo(404);
+    assertThat(antwort.statusCode()).isEqualTo(status);
     nichtZwischenspeicherbar(antwort);
     assertThat(antwort.headers().firstValue("Set-Cookie")).isEmpty();
   }
