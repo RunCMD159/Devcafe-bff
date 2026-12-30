@@ -40,7 +40,8 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid Highlight;
+  /* Textfarbe statt Highlight: So hat der Fokusrahmen denselben Kontrast wie der Text. */
+  outline: 3px solid currentColor;
   outline-offset: 3px;
 }
 

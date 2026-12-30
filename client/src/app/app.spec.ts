@@ -160,4 +160,184 @@ describe('App', () => {
     expect(meldung()).toContain('Abmelden ist fehlgeschlagen');
     expect(navigiere).not.toHaveBeenCalled();
   });
+
+  const STOERUNGEN = [
+    ['502', 502, 'Der Dienst ist gerade nicht erreichbar.'],
+    ['503', 503, 'Der Dienst ist gerade nicht erreichbar.'],
+    ['keine Verbindung', 0, 'Keine Verbindung zum Server.'],
+    ['403', 403, 'Es ist ein Fehler aufgetreten.'],
+    ['404', 404, 'Es ist ein Fehler aufgetreten.'],
+    ['500', 500, 'Es ist ein Fehler aufgetreten.'],
+  ] as const;
+
+  function scheitere(url: string, status: number): void {
+    const anfrage = server.expectOne(url);
+    if (status === 0) {
+      anfrage.error(new ProgressEvent('error'));
+    } else {
+      anfrage.flush({ detail: 'GEHEIM java.lang.IllegalStateException' }, { status, statusText: 'GEHEIM' });
+    }
+  }
+
+  const ueberschrift = (): HTMLElement | null => element().querySelector('h1');
+
+  async function fokussiere(text: string): Promise<HTMLElement> {
+    const ziel = Array.from(element().querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+    expect(ziel, text).toBeDefined();
+    ziel!.focus();
+    await klicke(text);
+    return ziel!;
+  }
+
+  it.each(STOERUNGEN)('REQ-045: erklärt beim Start %s und wiederholt nur die Statusprüfung', async (_, status, text) => {
+    scheitere('/bff/user', status);
+    await warte();
+
+    expect(meldung()).toContain(text);
+    expect(element().textContent).not.toContain('GEHEIM');
+    // Unbekannter Stand: weder „abgemeldet“ behaupten noch einen Login anbieten.
+    expect(aktionen()).toEqual(['Erneut versuchen']);
+
+    await klicke('Erneut versuchen');
+    await klicke('Erneut versuchen');
+    await beantworteStart(true);
+
+    expect(aktionen()).toEqual(['Bestellungen laden', 'Abmelden']);
+    expect(meldung()).toBe('');
+    expect(navigiere).not.toHaveBeenCalled();
+  });
+
+  it('REQ-045: ist abgemeldet, wenn die wiederholte Statusprüfung 401 ergibt', async () => {
+    scheitere('/bff/user', 503);
+    await warte();
+    await klicke('Erneut versuchen');
+    await beantworteStart(false);
+
+    expect(aktionen()).toEqual(['Anmelden']);
+    expect(meldung()).toBe('Sie sind nicht angemeldet.');
+    expect(navigiere).not.toHaveBeenCalled();
+  });
+
+  it.each(STOERUNGEN)('REQ-045: erklärt beim Laden %s und lässt den Aufruf wiederholen', async (_, status, text) => {
+    await beantworteStart(true);
+    await klicke('Bestellungen laden');
+    scheitere('/api/bestellungen', status);
+    await warte();
+
+    expect(meldung()).toContain(text);
+    expect(meldung()).toContain('„Bestellungen laden“ erneut versuchen');
+    expect(element().textContent).not.toContain('GEHEIM');
+
+    await klicke('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush(BESTELLUNGEN);
+    await warte();
+    expect(element().querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it.each(STOERUNGEN)('REQ-045: behauptet nach %s beim Abmelden keine Abmeldung', async (_, status, text) => {
+    await beantworteStart(true);
+    await klicke('Abmelden');
+    scheitere('/bff/logout', status);
+    await warte();
+
+    expect(meldung()).toContain(text);
+    expect(meldung()).toContain('möglicherweise noch angemeldet');
+    expect(meldung()).toContain('„Abmelden“ erneut versuchen');
+    expect(element().textContent).not.toContain('GEHEIM');
+    expect(aktionen()).toEqual(['Bestellungen laden', 'Abmelden']);
+
+    await klicke('Abmelden');
+    server.expectOne('/bff/logout').flush({ logoutUrl: LOGOUT });
+    await warte();
+    expect(navigiere).toHaveBeenCalledExactlyOnceWith(LOGOUT);
+  });
+
+  it('REQ-045: zeigt bei ungültigem JSON nur die allgemeine Meldung', async () => {
+    await beantworteStart(true);
+    await klicke('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush('<html>GEHEIM</html>');
+    await warte();
+
+    expect(meldung()).toContain('Es ist ein Fehler aufgetreten.');
+    expect(element().textContent).not.toContain('GEHEIM');
+  });
+
+  it('REQ-045: gilt nach 401 beim Abmelden als abgemeldet und entfernt alte Bestellungen', async () => {
+    await beantworteStart(true);
+    await klicke('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush(BESTELLUNGEN);
+    await warte();
+    await klicke('Abmelden');
+    scheitere('/bff/logout', 401);
+    await warte();
+
+    expect(aktionen()).toEqual(['Anmelden']);
+    expect(meldung()).toContain('Sitzung ist beendet');
+    expect(element().querySelectorAll('li')).toHaveLength(0);
+    expect(element().textContent).not.toContain('Anna Beispiel');
+  });
+
+  it('REQ-045: sagt bei leerer Liste, dass es keine Bestellungen gibt', async () => {
+    await beantworteStart(true);
+    await klicke('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush([]);
+    await warte();
+
+    expect(meldung()).toBe('Es gibt keine Bestellungen.');
+  });
+
+  it('NFR-018: hat genau eine Live-Region und keine zweite Ankündigung über role="alert"', async () => {
+    const region = element().querySelector('[role="status"]');
+    await beantworteStart(true);
+    await klicke('Bestellungen laden');
+    scheitere('/api/bestellungen', 503);
+    await warte();
+
+    expect(element().querySelectorAll('[role="status"], [role="alert"], [aria-live]')).toHaveLength(1);
+    // Dieselbe Region seit dem Start: Nur Änderungen an vorhandenen Regionen werden zuverlässig angekündigt.
+    expect(element().querySelector('[role="status"]')).toBe(region);
+  });
+
+  it('NFR-018: setzt beim ersten Laden keinen Fokus', async () => {
+    await beantworteStart(true);
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each([
+    ['Bestellungen laden', '/api/bestellungen'],
+    ['Abmelden', '/bff/logout'],
+  ])('NFR-018: führt den Fokus nach Sitzungsende bei „%s“ zur Überschrift', async (knopf, url) => {
+    await beantworteStart(true);
+    await fokussiere(knopf);
+    scheitere(url, 401);
+    await warte();
+
+    expect(document.activeElement).toBe(ueberschrift());
+    expect(ueberschrift()?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('NFR-018: lässt den Fokus auf dem Knopf, wenn er bleibt', async () => {
+    await beantworteStart(true);
+    const knopf = await fokussiere('Bestellungen laden');
+    expect(knopf.getAttribute('aria-disabled')).toBe('true');
+    scheitere('/api/bestellungen', 503);
+    await warte();
+
+    expect(document.activeElement).toBe(knopf);
+  });
+
+  it('NFR-018: behält den Fokus auf „Erneut versuchen“ und führt ihn nach Erfolg zur Überschrift', async () => {
+    scheitere('/bff/user', 503);
+    await warte();
+    const knopf = await fokussiere('Erneut versuchen');
+    expect(knopf.getAttribute('aria-disabled')).toBe('true');
+    scheitere('/bff/user', 503);
+    await warte();
+    expect(document.activeElement).toBe(knopf);
+
+    await klicke('Erneut versuchen');
+    await beantworteStart(true);
+    expect(document.activeElement).toBe(ueberschrift());
+  });
 });

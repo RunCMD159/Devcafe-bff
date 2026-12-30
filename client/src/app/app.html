@@ -1,5 +1,5 @@
 <header>
-  <h1>DevCafe Demo</h1>
+  <h1 tabindex="-1">DevCafe Demo</h1>
 </header>
 <main>
   @let stand = sitzung();
@@ -25,8 +25,19 @@
     }
   }
 
-  <!-- Immer im Dokument, damit Screenreader Änderungen ankündigen. -->
+  <!--
+    Die einzige Live-Region, immer im Dokument, damit Screenreader Änderungen ankündigen. Auch Fehler folgen
+    auf eine eigene Aktion: „status“ genügt, ein zusätzliches „alert“ spräche sie doppelt aus.
+  -->
   <p role="status">{{ meldung() }}</p>
+
+  @if (stand.art === 'unbekannt') {
+    <p>
+      <button type="button" class="aktion" [attr.aria-disabled]="beschaeftigt()" (click)="erneutPruefen()">
+        Erneut versuchen
+      </button>
+    </p>
+  }
 
   @if (bestellungen()?.length) {
     <section aria-labelledby="bestellungen-titel">
