@@ -9,16 +9,13 @@ import de.devcafe.tokenhandler.web.UnzulaessigeAnfrage;
 import jakarta.servlet.DispatcherType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Condition;
-import org.springframework.context.annotation.ConditionContext;
-import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -33,19 +30,26 @@ import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.util.function.SingletonSupplier;
 
 /**
  * Die Filterketten der Library. Die erste gilt nur für die geschützten Pfade und {@code /bff/**}; für alles andere
- * bleibt die Anwendung zuständig. Bringt sie dafür keine eigene Kette mit, sperrt die zweite den Rest.
+ * bleibt die Anwendung zuständig. Was keine ihrer Ketten erfasst, sperrt die zweite.
  *
  * <p>Die zweite ist nötig, weil Spring Boot seine eigene Standardkette weglässt, sobald es irgendeine Kette gibt: Ohne
- * sie wären alle übrigen Pfade ohne Anmeldung und ohne CSRF-Schutz erreichbar.
+ * sie wären alle übrigen Pfade ohne Anmeldung und ohne CSRF-Schutz erreichbar. Eine Kette der Anwendung für alle
+ * Anfragen behält die volle Verantwortung.
+ *
+ * <p>Grenze: Die Library gibt auf ihren Pfaden nie eine CORS-Freigabe. Das gilt für Spring Security. Ein Servlet-Filter
+ * {@code CorsFilter}, den die Anwendung selbst vor Spring Security einhängt, antwortet vorher und bleibt davon
+ * unberührt; eine Anwendung darf so keine Freigabe für geschützte Pfade erteilen.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class FilterkettenKonfiguration {
 
   private static final String GESCHUETZT = "tokenHandlerFilterKette";
+  private static final String UEBRIGE = "tokenHandlerUebrigeKette";
 
   // Sehr weit vorne: Eine Kette der Anwendung ohne Reihenfolge darf die geschützten Pfade nicht übernehmen.
   @Bean(GESCHUETZT)
@@ -69,8 +73,9 @@ class FilterkettenKonfiguration {
         .csrf(c -> c.disable())
         .addFilterBefore(new SitzungsFilter(sitzungen, anmeldung), AnonymousAuthenticationFilter.class)
         .addFilterAfter(new CsrfHeaderFilter(anmeldung), AuthorizationFilter.class)
-        // Nie eine CORS-Freigabe, auch wenn die Anwendung eine eingerichtet hat: Ein Preflight trägt kein Cookie,
-        // endet deshalb mit 401, und der Browser sendet den Pflicht-Header nicht (REQ-034).
+        // Spring Security erteilt hier keine CORS-Freigabe, auch wenn die Anwendung eine eingerichtet hat: Ein
+        // Preflight trägt kein Cookie, endet mit 401, und der Browser sendet den Pflicht-Header nicht (REQ-034).
+        // Grenze eines vorgeschalteten CorsFilter: siehe Javadoc der Klasse.
         .cors(c -> c.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .requestCache(r -> r.requestCache(new NullRequestCache()))
@@ -86,11 +91,13 @@ class FilterkettenKonfiguration {
         .build();
   }
 
-  @Bean
-  @Order(Ordered.LOWEST_PRECEDENCE)
-  @Conditional(KeineEigeneFilterkette.class)
-  SecurityFilterChain tokenHandlerUebrigeKette(HttpSecurity http) {
+  // Direkt hinter der geschützten Kette, also vor denen der Anwendung: Als "alle Anfragen" am Ende stünde sie neben
+  // einer solchen Kette der Anwendung im Konflikt, und der Start bräche ab.
+  @Bean(UEBRIGE)
+  @Order(Ordered.HIGHEST_PRECEDENCE + 101)
+  SecurityFilterChain uebrigeKette(HttpSecurity http, ConfigurableListableBeanFactory beans) {
     return http
+        .securityMatcher(vonKeinerKetteDerAnwendungErfasst(beans))
         .authorizeHttpRequests(a -> a
             .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
             .anyRequest().denyAll())
@@ -118,12 +125,16 @@ class FilterkettenKonfiguration {
     return new BenutzerController();
   }
 
-  /** Die Anwendung hat keine Filterkette; die geschützte Kette der Library zählt nicht mit. */
-  static class KeineEigeneFilterkette implements Condition {
-    @Override
-    public boolean matches(ConditionContext kontext, AnnotatedTypeMetadata metadaten) {
-      return Arrays.stream(kontext.getBeanFactory().getBeanNamesForType(SecurityFilterChain.class, true, false))
-          .allMatch(GESCHUETZT::equals);
-    }
+  /**
+   * Passt auf Anfragen, für die die Anwendung keine eigene Kette hat. Deren Ketten werden erst bei der ersten Anfrage
+   * geholt: Vorher sind sie noch nicht alle gebaut.
+   */
+  private static RequestMatcher vonKeinerKetteDerAnwendungErfasst(ConfigurableListableBeanFactory beans) {
+    var ketten = SingletonSupplier.of(() -> Arrays
+        .stream(beans.getBeanNamesForType(SecurityFilterChain.class))
+        .filter(name -> !name.equals(GESCHUETZT) && !name.equals(UEBRIGE))
+        .map(name -> beans.getBean(name, SecurityFilterChain.class))
+        .toList());
+    return anfrage -> ketten.obtain().stream().noneMatch(kette -> kette.matches(anfrage));
   }
 }

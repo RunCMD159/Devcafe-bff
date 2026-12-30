@@ -168,18 +168,18 @@ class SchutzTest extends HttpTest {
   }
 
   @Test
-  @DisplayName("REQ-031: Eine unbekannte Kennung ergibt 401 und löscht das Session-Cookie")
+  @DisplayName("REQ-031: Eine unbekannte Kennung ergibt 401, ohne ein inzwischen neu gesetztes Cookie zu löschen")
   void unbekannteKennung() throws Exception {
     var antwort = mitKopf("GET", "/bff/user", zufall());
 
     istProblem(antwort, 401);
-    assertThat(antwort.headers().allValues("Set-Cookie")).singleElement().asString()
-        .startsWith("__Host-session=;").contains("Max-Age=0", "Secure", "HttpOnly", "Path=/", "SameSite=Strict");
+    // Eine späte 401 darf das Cookie eines inzwischen abgeschlossenen Logins nicht entfernen.
+    assertThat(antwort.headers().allValues("Set-Cookie")).isEmpty();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"/api/bestellungen", "/bff/user"})
-  @DisplayName("REQ-030: Nach Ablauf der Inaktivität ergibt eine Anfrage 401 und löscht das Cookie")
+  @DisplayName("REQ-030: Nach Ablauf der Inaktivität ergibt eine Anfrage 401 und beendet die Session, ohne Set-Cookie")
   void inaktiv(String pfad) throws Exception {
     var kennung = anmelden();
     uhr.vor(Duration.ofMinutes(30));
@@ -187,7 +187,7 @@ class SchutzTest extends HttpTest {
     var antwort = mitKopf("GET", pfad, kennung);
 
     istProblem(antwort, 401);
-    assertThat(antwort.headers().allValues("Set-Cookie")).singleElement().asString().contains("Max-Age=0");
+    assertThat(antwort.headers().allValues("Set-Cookie")).isEmpty();
     assertThat(ablage.lesen(kennung)).isEmpty();
   }
 

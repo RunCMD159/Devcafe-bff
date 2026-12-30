@@ -47,10 +47,9 @@ public class SitzungsFilter extends OncePerRequestFilter {
         kontext.setAuthentication(new SitzungsAnmeldung(kennung, sitzung.get()));
         SecurityContextHolder.setContext(kontext);
         kontexte.saveContext(kontext, anfrage, antwort);
-      } else {
-        // Abgelaufen oder unbekannt: Der Browser soll die Kennung nicht weiter senden.
-        Cookies.loescheSitzung(antwort);
       }
+      // Sonst bleibt die Anfrage anonym. Das Cookie wird hier nicht gelöscht: Eine späte 401 entfernte sonst das eines
+      // inzwischen abgeschlossenen Logins. Gelöscht wird nur, wo der Server die Session selbst beendet.
     }
     kette.doFilter(anfrage, antwort);
   }
