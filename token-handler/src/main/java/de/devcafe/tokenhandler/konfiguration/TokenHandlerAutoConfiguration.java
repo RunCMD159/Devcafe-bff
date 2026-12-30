@@ -14,6 +14,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Import;
 
 /**
  * Auto-Konfiguration der Library. Sie läuft vor den Auto-Konfigurationen von Spring Boot für OAuth2 und Security, damit
@@ -28,6 +29,7 @@ import org.springframework.context.annotation.Conditional;
     "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration"})
 @Conditional(LibraryZustaendig.class)
 @EnableConfigurationProperties(TokenHandlerEinstellungen.class)
+@Import(FilterkettenKonfiguration.class)
 public class TokenHandlerAutoConfiguration {
 
   private final TokenHandlerEinstellungen einstellungen;
