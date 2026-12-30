@@ -177,7 +177,7 @@ tasks:
     depends_on: [T-007, T-008, T-009, T-010, T-011, T-012]
     owns: ["docs/praesentation/README.md", "docs/praesentation/vortragspfad.md"]
     model_hint: sonnet
-    status: todo
+    status: doing
     notes: "Übersicht ohne Code und Protokollparameter, für Management verständlich. Minuten als Richtwerte kennzeichnen."
 
   - id: T-014
@@ -187,7 +187,7 @@ tasks:
     depends_on: [T-008, T-010, T-012]
     owns: ["docs/praesentation/07-live-demo.md"]
     model_hint: sonnet
-    status: todo
+    status: doing
     notes: >-
       Je Schritt Aktion, erwartetes Ergebnis und Aussage. Ein Schritt zeigt, dass JavaScript keine Tokens lesen kann.
       Richtwert 10 Minuten. Bilder folgen in T-017.
@@ -199,7 +199,7 @@ tasks:
     depends_on: [T-006]
     owns: ["specs/001-bff-praesentation/abnahme.md"]
     model_hint: haiku
-    status: todo
+    status: done
     notes: "Akzeptanzkriterien aus spec.md mit ID, Feld für Ergebnis, Prüfer:in und Datum. Punkte mit Demo getrennt aufführen."
 
   # Welle 3: Abnahme ohne Demo
