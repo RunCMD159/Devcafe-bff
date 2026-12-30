@@ -12,3 +12,4 @@ Kurzes, chronologisches Protokoll. Tragende Entscheidungen stehen zusätzlich al
 | 6 | 2026-12-30 | Schwachstellen-Scan bewertet die fertigen Images; Funde nur im Basis-Image oder in Bau-Stufen sind Information | Geprüft wird, was läuft; korrigierte Pakete lassen sich im eigenen Dockerfile einspielen, bevor es ein neues Basis-Image gibt | fschmuck | – |
 | 7 | 2026-12-30 | Bei Red-Hat-Paketen blockieren nur Korrekturen für dieselbe Hauptversion (EL9); andere werden getrennt aufgelistet | Der Scanner vergleicht mit Meldungen für EL8, EL10 und weitere; Risiko: eine in EL9 noch nicht behobene Lücke steht nur in der Liste | fschmuck | – |
 | 8 | 2026-12-30 | Keycloak 26.8.4-1 statt 26.8.3 | Behebt Schwachstellen in glibc und sqlite; Build ist 7 Tage alt | fschmuck | – |
+| 9 | 2026-12-30 | Keycloak 26.8.4-2 statt 26.8.4-1 | Behebt CVE-2026-149235 in nss und nspr; Scan ohne blockierende Funde, Build ist 7 Tage alt | fschmuck | – |

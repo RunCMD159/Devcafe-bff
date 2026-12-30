@@ -77,7 +77,7 @@ tasks:
     status: doing
     gate: "demo/pruefungen/betrieb.sh"
     notes: >-
-      Images mit Digest, für AMD64 und ARM64 prüfen (nginx 1.30.9-alpine, node 24.24.0-alpine). Keycloak 26.8.4-1 als optimiertes
+      Images mit Digest, für AMD64 und ARM64 prüfen (nginx 1.30.9-alpine, node 24.24.0-alpine). Keycloak 26.8.4-2 als optimiertes
       Image, Realm-Import mit Platzhaltern für Secret und Laufzeit (Standard 60 s), ohne Volume. Session und Refresh Token
       gelten länger als die Demo. Exakte Redirect- und Logout-Adressen, PKCE S256 Pflicht, Empfänger (Audience) für die
       Bestell-API, nur erfundene Benutzer. Nur 127.0.0.1:443 veröffentlichen, Admin-Oberfläche über den Eingang gesperrt,

@@ -108,7 +108,7 @@ Am 2026-12-30 in Maven Central, npm und den Container-Registries geprüft. Alle 
 
 | Container-Image | Version | Zweck |
 |---|---|---|
-| `quay.io/keycloak/keycloak` | 26.8.4-1 | Identity Server; ersetzt 26.8.3 wegen Schwachstellen in glibc und sqlite |
+| `quay.io/keycloak/keycloak` | 26.8.4-2 | Identity Server; ersetzt 26.8.3 und 26.8.4-1 wegen Schwachstellen in glibc, sqlite und nss/nspr |
 | `nginx` | 1.30.9-alpine | Eingang |
 | `eclipse-temurin` | 25, Alpine | Bauen und Laufzeit der Java-Dienste |
 | `node` | 24.24.0-alpine | Bauen des Clients |
