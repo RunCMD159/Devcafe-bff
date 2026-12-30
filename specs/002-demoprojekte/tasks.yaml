@@ -74,7 +74,7 @@ tasks:
     depends_on: [T-020]
     owns: ["demo/compose.yaml", "demo/images/**", "demo/keycloak/**", "demo/eingang/**", "demo/demo.sh", "demo/pruefungen/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "demo/pruefungen/betrieb.sh"
     notes: >-
       Images mit Digest, für AMD64 und ARM64 prüfen (nginx 1.30.9-alpine, node 24.24.0-alpine). Keycloak 26.8.4-1 als optimiertes
