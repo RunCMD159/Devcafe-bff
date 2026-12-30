@@ -194,7 +194,7 @@ tasks:
     depends_on: [T-027]
     owns: ["client/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "pnpm -C client gate"
     notes: >-
       Meldungen für 401, 502, 503, fehlende Verbindung und leere Liste. Ankündigung für Screenreader, Fokusführung, 320 px und 200 %
