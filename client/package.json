@@ -1,0 +1,36 @@
+{
+  "name": "devcafe-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Angular-Client der Demo: Anmelden, Bestellungen laden, Abmelden",
+  "type": "module",
+  "packageManager": "pnpm@11.6.0",
+  "engines": {
+    "node": ">=24.21.0 <25",
+    "pnpm": "11.6.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
+    "test": "ng test --watch=false",
+    "build": "ng build",
+    "check:ausgabe": "node pruefe-ausgabe.mjs dist/app/browser",
+    "scan:pakete": "pnpm audit --audit-level high",
+    "sbom": "pnpm sbom --sbom-format cyclonedx --sbom-type application > dist/sbom.cdx.json",
+    "gate": "pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:ausgabe && pnpm run scan:pakete && pnpm run sbom"
+  },
+  "dependencies": {
+    "@angular/common": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@angular/build": "22.3.2",
+    "@angular/cli": "22.3.2",
+    "@angular/compiler": "22.3.4",
+    "@angular/compiler-cli": "22.3.4",
+    "jsdom": "31.3.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
