@@ -12,7 +12,7 @@ SKRIPT=$DEMO/demo.sh
 IMAGE=devcafe-demo/zertifikat:lokal
 JDK=eclipse-temurin@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78
 BASIS=eclipse-temurin@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
-ERWARTET=141 # Anzahl der Prüfungen: eine abgebrochene Gruppe darf nicht grün werden.
+ERWARTET=160 # Anzahl der Prüfungen: eine abgebrochene Gruppe darf nicht grün werden.
 
 for image in "$BASIS" "$JDK"; do
   docker image inspect "$image" >/dev/null 2>&1 || {
@@ -28,7 +28,7 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/devcafe-setup.XXXXXX") || exit 1
 W=$(cd "$W" && pwd -P)
 BLOCKER=devcafe-test-port-$$
 aufraeumen() {
-  docker rm -f "$BLOCKER" >/dev/null 2>&1
+  docker rm -f "$BLOCKER" "$REST" >/dev/null 2>&1
   rm -rf "$W"
   [ "$IMAGE_WAR_DA" = nein ] && docker image rm "$IMAGE" >/dev/null 2>&1
 }
@@ -64,6 +64,9 @@ for f in sudo doas; do
 done
 export PATH="$W/bin-sudo:$PATH"
 export DEMO_LOKAL_VERZEICHNIS="$W/lokal"
+# Eigener Projektname: Eine laufende Demo soll die Prüfungen nicht beeinflussen.
+export COMPOSE_PROJECT_NAME=devcafe-test-$$
+REST=devcafe-test-rest-$$
 
 NAMEN="app.example.com login.example.com"
 printf '127.0.0.1 localhost\n127.0.0.1 %s # test\n' "$NAMEN" >"$W/hosts"
@@ -307,22 +310,94 @@ ENDE
   echo "ENDE wiederholung"
 }
 
+# ---------- Gruppe: Erneuern, während Container da sind ----------
+laufend() {
+  local aus vorher d=$W/lauf
+  mkdir -p "$d" && cp -Rp "$DEMO_LOKAL_VERZEICHNIS/material" "$d/material"
+  # Ein angelegter, nie gestarteter Container genügt: Er trägt den Projektnamen.
+  docker create --name "$REST" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" "$IMAGE" >/dev/null 2>&1 ||
+    fehlt "REQ-050: Container für die Prüfung anlegen"
+  vorher=$(pruefsumme "$d/material")
+  aus=$(demo DEMO_LOKAL_VERZEICHNIS="$d" -- setup --neu)
+  gleich "REQ-050: setup --neu bei vorhandenen Containern: Fehlerstatus" "$?" 1
+  enthaelt "REQ-050: setup --neu bei vorhandenen Containern: nennt die Ursache" "$aus" "Container der Demo"
+  enthaelt "REQ-050: setup --neu bei vorhandenen Containern: nennt die Abhilfe" "$aus" "demo/demo.sh stop"
+  gleich "REQ-050: setup --neu bei vorhandenen Containern ersetzt nichts" \
+    "$(pruefsumme "$d/material") $(ls -A "$d" | tr '\n' ' ')" "$vorher material "
+  demo DEMO_LOKAL_VERZEICHNIS="$d/leer" -- setup >/dev/null
+  gleich "REQ-050: ohne Material erzeugt setup bei vorhandenen Containern nichts" "$?$([ -e "$d/leer" ] && echo " angelegt")" 1
+  demo DEMO_LOKAL_VERZEICHNIS="$d" -- setup >/dev/null
+  gleich "REQ-050: setup mit gültigem Material bleibt bei vorhandenen Containern möglich" "$?" 0
+  docker rm -f "$REST" >/dev/null 2>&1
+  echo "ENDE laufend"
+}
+
+# ---------- Gruppe: Rückbau je Plattform (NFR-013) ----------
+# Dateien, auf die die angezeigten Befehle zum Entfernen (Arch) verweisen.
+befehlsdateien() { echo "$1" | sed -n 's/.*trust anchor --remove "\([^"]*\)".*/\1/p'; }
+# Zahl der genannten Dateien, die es gibt, und Zahl der genannten Dateien.
+alle_vorhanden() {
+  local f da=0 n=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    n=$((n + 1))
+    [ -s "$f" ] && da=$((da + 1))
+  done <<ENDE
+$(befehlsdateien "$1" | LC_ALL=C sort -u)
+ENDE
+  echo "$da von $n"
+}
+gleiche_datei() { if cmp -s "$2" "$3"; then ok "$1"; else fehlt "$1"; fi; }
+
+rueckbau() {
+  local aus d=$W/arch
+  mkdir -p "$d" && cp -Rp "$DEMO_LOKAL_VERZEICHNIS/material" "$d/material"
+  cp "$d/material/ca.crt" "$W/alt-ca.crt"
+  aus=$(demo DEMO_LOKAL_VERZEICHNIS="$d" DEMO_TEST_VERTRAUENSART=arch -- setup --neu)
+  gleich "NFR-013: Arch: setup --neu gelingt" "$?" 0
+  cp "$d/material/ca.crt" "$W/neu-ca.crt"
+  gleiche_datei "NFR-013: Arch: nach --neu entfernt der erste Befehl die alte Stelle" \
+    "$(befehlsdateien "$aus" | head -n 1)" "$W/alt-ca.crt"
+  gleiche_datei "NFR-013: Arch: der Rückbau der Anleitung entfernt die neue Stelle" \
+    "$(befehlsdateien "$aus" | tail -n 1)" "$W/neu-ca.crt"
+  aus=$(demo DEMO_LOKAL_VERZEICHNIS="$d" DEMO_TEST_VERTRAUENSART=arch -- remove)
+  gleich "NFR-013: Arch: remove gelingt" "$?" 0
+  gleich "NFR-013: Arch: nach remove funktionieren die Befehle für alte und neue Stelle" "$(alle_vorhanden "$aus")" "2 von 2"
+  gleich "NFR-012: Arch: remove behält nur die Ablage für den Rückbau" "$(ls -A "$d" | tr '\n' ' ')" "rueckbau "
+  gleich "NFR-012: Arch: die Ablage enthält nur Zertifikate, keinen Schlüssel" \
+    "$(ls -A "$d/rueckbau" | grep -c '\.crt$') $(ls -A "$d/rueckbau" | wc -l | tr -d ' ') $(cat "$d/rueckbau"/* | grep -c 'PRIVATE KEY')" "2 2 0"
+  enthaelt "NFR-013: Arch: remove sagt, was bleibt" "$aus" "Es bleibt"
+  enthaelt "NFR-013: Arch: remove nennt, wie man den Rest löscht" "$aus" "rmdir '$d'"
+  aus=$(demo DEMO_LOKAL_VERZEICHNIS="$d" DEMO_TEST_VERTRAUENSART=arch -- remove)
+  gleich "NFR-013: Arch: erneutes remove nennt die Befehle weiter" "$? $(alle_vorhanden "$aus")" "0 2 von 2"
+
+  d=$W/fedora
+  mkdir -p "$d" && cp -Rp "$DEMO_LOKAL_VERZEICHNIS/material" "$d/material"
+  aus=$(demo DEMO_LOKAL_VERZEICHNIS="$d" DEMO_TEST_VERTRAUENSART=fedora -- setup)
+  enthaelt "NFR-013: Fedora: Rückbau ohne Datei" "$aus" \
+    "sudo rm /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust"
+  enthaelt "NFR-013: Rückbau nennt das Löschen der Sicherung der Hosts-Datei" "$aus" "sudo rm /etc/hosts.devcafe-sicherung"
+  demo DEMO_LOKAL_VERZEICHNIS="$d" DEMO_TEST_VERTRAUENSART=fedora -- remove >/dev/null
+  gleich "NFR-012: Fedora: remove löscht das Verzeichnis" "$?$([ -e "$d" ] && echo " vorhanden")" 0
+  echo "ENDE rueckbau"
+}
+
 beginn=$SECONDS
 statisch >"$W/1.log"
 einrichten >>"$W/1.log"
 zertifikate >"$W/2.log"
 # Höchstens drei Container gleichzeitig: Die Voraussetzungen brauchen bis zu zwei (belegter Port und Prüfung),
 # Java und die Wiederholung laufen deshalb nacheinander daneben.
-{ java_tls >"$W/3.log"; wiederholung >"$W/5.log"; } &
+{ java_tls >"$W/3.log"; wiederholung >"$W/5.log"; laufend >"$W/6.log"; rueckbau >"$W/7.log"; } &
 voraussetzungen >"$W/4.log" &
 wait
 if [ -e "$W/sudo-aufgerufen" ]; then fehlt "REQ-051: demo.sh ruft nie sudo auf"; else ok "REQ-051: demo.sh ruft nie sudo auf"; fi >>"$W/1.log"
 
-cat "$W"/[1-5].log | grep -v '^ENDE '
-bestanden=$(cat "$W"/[1-5].log | grep -c '^OK ')
-gescheitert=$(cat "$W"/[1-5].log | grep -c '^FEHLER ')
-for gruppe in zertifikat java voraussetzungen wiederholung; do
-  cat "$W"/[2-5].log | grep -qx "ENDE $gruppe" || {
+cat "$W"/[1-7].log | grep -v '^ENDE '
+bestanden=$(cat "$W"/[1-7].log | grep -c '^OK ')
+gescheitert=$(cat "$W"/[1-7].log | grep -c '^FEHLER ')
+for gruppe in zertifikat java voraussetzungen wiederholung laufend rueckbau; do
+  cat "$W"/[2-7].log | grep -qx "ENDE $gruppe" || {
     echo "FEHLER Gruppe $gruppe ist nicht vollständig durchgelaufen"
     gescheitert=$((gescheitert + 1))
   }

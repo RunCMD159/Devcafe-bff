@@ -9,9 +9,9 @@
 #   DEMO_LOKAL_VERZEICHNIS  Ablage für Zertifikat und Geheimnisse (Standard: demo/.lokal). Achtung: Nur der
 #                           Standardort ist von Git ausgenommen.
 #   DEMO_TESTMODUS=1        Nur für demo/pruefungen: erlaubt die Ersatzwerte DEMO_TEST_HOSTS,
-#                           DEMO_TEST_WINDOWS_HOSTS, DEMO_TEST_PLATTFORM, DEMO_TEST_PORT und
-#                           DEMO_TEST_VERTRAUENSDATEI. Im Testmodus werden nie Dienste gestartet, angehalten
-#                           oder entfernt.
+#                           DEMO_TEST_WINDOWS_HOSTS, DEMO_TEST_PLATTFORM, DEMO_TEST_PORT,
+#                           DEMO_TEST_VERTRAUENSDATEI und DEMO_TEST_VERTRAUENSART. Im Testmodus werden nie
+#                           Dienste gestartet, angehalten oder entfernt.
 #   DEMO_ACCESS_TOKEN_SEKUNDEN  Laufzeit des Access Token in Sekunden (Standard 60, erlaubt 15 bis 3600).
 #   DEMO_START_ZEITLIMIT    Sekunden, die start auf die Bereitschaft wartet (Standard 120).
 #
@@ -36,6 +36,8 @@ EINTRAG="127.0.0.1 $NAMEN $MARKE"
 LOKAL=${DEMO_LOKAL_VERZEICHNIS:-$DEMO_DIR/.lokal}
 case "$LOKAL" in /*) ;; *) LOKAL=$PWD/$LOKAL ;; esac
 MATERIAL=$LOKAL/material
+# Öffentliche Zertifikate, die der Rückbau unter Arch noch braucht; nie Schlüssel.
+RUECKBAU=$LOKAL/rueckbau
 # Entspricht MATERIAL_DATEIEN in zertifikat/funktionen.sh.
 MATERIAL_DATEIEN="ca.crt ca-name server.crt server.key truststore.p12 client-secret admin-passwort"
 
@@ -46,6 +48,7 @@ WINDOWS_HOSTS=/mnt/c/Windows/System32/drivers/etc/hosts
 PORT=443
 PLATTFORM=""
 VERTRAUENSDATEI=""
+VERTRAUENSART=""
 if [ "${DEMO_TESTMODUS:-}" = 1 ]; then
   TESTMODUS=ja
   HOSTS_DATEI=${DEMO_TEST_HOSTS:-$HOSTS_DATEI}
@@ -53,8 +56,9 @@ if [ "${DEMO_TESTMODUS:-}" = 1 ]; then
   PORT=${DEMO_TEST_PORT:-$PORT}
   PLATTFORM=${DEMO_TEST_PLATTFORM:-}
   VERTRAUENSDATEI=${DEMO_TEST_VERTRAUENSDATEI:-}
+  VERTRAUENSART=${DEMO_TEST_VERTRAUENSART:-}
   echo "TESTMODUS: Prüfungen laufen gegen ersetzte Quellen. Nichts davon gilt für den echten Betrieb." >&2
-elif [ -n "${DEMO_TEST_HOSTS:-}${DEMO_TEST_WINDOWS_HOSTS:-}${DEMO_TEST_PORT:-}${DEMO_TEST_PLATTFORM:-}${DEMO_TEST_VERTRAUENSDATEI:-}" ]; then
+elif [ -n "${DEMO_TEST_HOSTS:-}${DEMO_TEST_WINDOWS_HOSTS:-}${DEMO_TEST_PORT:-}${DEMO_TEST_PLATTFORM:-}${DEMO_TEST_VERTRAUENSDATEI:-}${DEMO_TEST_VERTRAUENSART:-}" ]; then
   echo "Hinweis: DEMO_TEST_*-Variablen gelten nur im Testmodus und werden ignoriert." >&2
 fi
 if [ -z "$PLATTFORM" ]; then
@@ -144,10 +148,12 @@ eingeschraenkt() {
 }
 
 # Compose immer mit denselben Werten aufrufen. Die Dienste laufen als Benutzer, dem die Dateien gehören.
-dc() {
-  DEMO_MATERIAL="$MATERIAL" DEMO_UID="${BENUTZER%:*}" DEMO_GID="${BENUTZER#*:}" DEMO_ACCESS_TOKEN_SEKUNDEN="$SEKUNDEN" \
-    docker compose -p "$PROJEKT" -f "$DEMO_DIR/compose.yaml" "$@"
+# dc_ersetze ersetzt die aufrufende Shell durch docker: Im Hintergrund gestartet ist $! dann die PID von docker selbst.
+dc_ersetze() {
+  export DEMO_MATERIAL="$MATERIAL" DEMO_UID="${BENUTZER%:*}" DEMO_GID="${BENUTZER#*:}" DEMO_ACCESS_TOKEN_SEKUNDEN="$SEKUNDEN"
+  exec docker compose -p "$PROJEKT" -f "$DEMO_DIR/compose.yaml" "$@"
 }
+dc() { (dc_ersetze "$@"); }
 container_von() { # Dienst: Container dieses Projekts, auch angehaltene
   docker ps -aq --filter "label=com.docker.compose.project=$PROJEKT" --filter "label=com.docker.compose.service=$1"
 }
@@ -332,6 +338,29 @@ pruefe_material() {
 }
 
 # ---------- Vertrauen ----------
+vertrauensart() { # Linux: Wie der Speicher des Systems verwaltet wird: fedora, arch oder debian
+  if [ -n "$VERTRAUENSART" ]; then echo "$VERTRAUENSART"
+  elif [ -d /etc/pki/ca-trust/source/anchors ]; then echo fedora
+  elif [ -d /etc/ca-certificates/trust-source/anchors ]; then echo arch
+  else echo debian
+  fi
+}
+braucht_ca_kopie() { [ "$PLATTFORM" = linux ] && [ "$(vertrauensart)" = arch ]; }
+ca_kopie() { # Name der Zertifizierungsstelle: Ablage ihres öffentlichen Zertifikats
+  printf '%s/%s.crt' "$RUECKBAU" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9.-' '_')"
+}
+# Arch entfernt Vertrauen nur anhand der Zertifikatsdatei. Sie muss "setup --neu" und "remove" überdauern.
+merke_ca() {
+  braucht_ca_kopie || return 0
+  [ -s "$MATERIAL/ca.crt" ] && [ -s "$MATERIAL/ca-name" ] || return 0
+  local ziel
+  ziel=$(ca_kopie "$(cat "$MATERIAL/ca-name")")
+  if ! { mkdir -p "$RUECKBAU" && chmod 700 "$RUECKBAU" && cp "$MATERIAL/ca.crt" "$ziel" && chmod 600 "$ziel"; }; then
+    ursache "Das Zertifikat für den Rückbau ließ sich nicht nach $RUECKBAU kopieren." "Schreibrechte und Platz in $LOKAL prüfen."
+    exit 1
+  fi
+}
+
 pem_zeilen() { # Datei: je Zertifikat eine Zeile
   awk '/BEGIN CERTIFICATE/ { b = ""; f = 1; next } /END CERTIFICATE/ { if (f) print b; f = 0; next }
     f { gsub(/[ \t\r]/, ""); b = b $0 }' "$1"
@@ -356,13 +385,11 @@ zeige_vertrauen() { # Zeigt die Befehle zum Eintragen samt Zweck und Wirkung.
       ;;
     *)
       echo "  Linux, Speicher des Systems (curl und andere Werkzeuge):"
-      if [ -d /etc/pki/ca-trust/source/anchors ]; then
-        echo "    sudo cp \"$ca\" /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust"
-      elif [ -d /etc/ca-certificates/trust-source/anchors ]; then
-        echo "    sudo trust anchor --store \"$ca\""
-      else
-        echo "    sudo cp \"$ca\" /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates"
-      fi
+      case "$(vertrauensart)" in
+        fedora) echo "    sudo cp \"$ca\" /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust" ;;
+        arch) echo "    sudo trust anchor --store \"$ca\"" ;;
+        *) echo "    sudo cp \"$ca\" /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates" ;;
+      esac
       echo "  Chrome und Chromium nutzen einen eigenen Speicher (Paket libnss3-tools für certutil):"
       echo "    mkdir -p \"\$HOME/.pki/nssdb\" && certutil -d sql:\"\$HOME/.pki/nssdb\" -A -t C,, -n \"$name\" -i \"$ca\""
       echo "    Ohne certutil: chrome://certificate-manager öffnen und $ca als vertrauenswürdige Zertifizierungsstelle importieren."
@@ -391,13 +418,18 @@ zeige_rueckbau_vertrauen() { # Name der Zertifizierungsstelle
       echo "    PowerShell unter Windows: certutil -user -delstore Root \"$name\""
       ;;
     *)
-      if [ -d /etc/pki/ca-trust/source/anchors ]; then
-        echo "    sudo rm /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust"
-      elif [ -d /etc/ca-certificates/trust-source/anchors ]; then
-        echo "    sudo trust anchor --remove \"$MATERIAL/ca.crt\"   (vor dem Löschen der Datei)"
-      else
-        echo "    sudo rm /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates --fresh"
-      fi
+      case "$(vertrauensart)" in
+        fedora) echo "    sudo rm /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust" ;;
+        arch)
+          if [ -s "$(ca_kopie "$name")" ]; then
+            echo "    sudo trust anchor --remove \"$(ca_kopie "$name")\""
+          else
+            echo "    Die Zertifikatsdatei liegt nicht mehr vor. Mit \"trust list\" die Adresse (pkcs11:...) der Stelle suchen,"
+            echo "    dann: sudo trust anchor --remove \"<Adresse>\""
+          fi
+          ;;
+        *) echo "    sudo rm /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates --fresh" ;;
+      esac
       echo "    Chrome: certutil -d sql:\"\$HOME/.pki/nssdb\" -D -n \"$name\"   (oder chrome://certificate-manager)"
       echo "    Firefox: Einstellungen > Zertifikate anzeigen > Zertifizierungsstellen > \"$name\" löschen"
       ;;
@@ -409,9 +441,11 @@ zeige_rueckbau_hosts() {
   case "$PLATTFORM" in
     macos | linux)
       echo "    sudo sed -i.devcafe-sicherung '/$MARKE\$/d' /etc/hosts"
+      echo "    sudo rm /etc/hosts.devcafe-sicherung   (die dabei angelegte Sicherung)"
       ;;
     wsl)
       echo "    sudo sed -i.devcafe-sicherung '/$MARKE\$/d' /etc/hosts"
+      echo "    sudo rm /etc/hosts.devcafe-sicherung   (die dabei angelegte Sicherung)"
       echo "    PowerShell als Administrator: \$h=\"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\"; (Get-Content \$h) | Where-Object { \$_ -notmatch '$MARKE\$' } | Set-Content \$h"
       ;;
   esac
@@ -494,6 +528,18 @@ baue_dienste() {
   fi
 }
 
+verlange_keine_container() {
+  local ids
+  if ! ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJEKT"); then
+    ursache "Docker konnte die Container der Demo nicht auflisten." "Meldung oben beheben und erneut versuchen."
+    exit 1
+  fi
+  [ -z "$ids" ] && return 0
+  ursache "Es gibt noch Container der Demo. Sie würden weiter das bisherige Zertifikat ausliefern." \
+    "demo/demo.sh stop, danach setup erneut ausführen."
+  exit 1
+}
+
 befehl_setup() {
   local neu=nein alter_name="" rest
   case "$#:${1:-}" in
@@ -505,6 +551,10 @@ befehl_setup() {
   pruefe_compose
   [ "$ANZAHL" -eq 0 ] || exit 1
   ermittle_benutzer
+  # Neues Material unter vorhandenen Containern: Sie lieferten weiter das alte Zertifikat aus.
+  if [ "$neu" = ja ] || [ ! -d "$MATERIAL" ]; then
+    verlange_keine_container
+  fi
   [ "$(id -u)" -eq 0 ] && echo "Hinweis: Als root ausgeführt. Die Dateien gehören dann root; besser als normaler Benutzer." >&2
   echo "Baue das Image für die Zertifikate ..."
   baue_image
@@ -521,6 +571,7 @@ befehl_setup() {
     untersuche_material
     if [ -z "$MATERIAL_URSACHE" ]; then
       echo "Zertifikat und Geheimnisse sind vorhanden und gültig; alles bleibt erhalten ($MATERIAL)."
+      merke_ca
       zeige_anleitung
       return 0
     fi
@@ -557,6 +608,8 @@ befehl_setup() {
     fi
   done
 
+  # Das alte Zertifikat vor dem Ersetzen aufheben, falls der Rückbau es braucht.
+  merke_ca
   # Erst jetzt an den Zielort: Ein Verzeichnis wird in einem Schritt umbenannt.
   if [ -e "$MATERIAL" ]; then
     ALT_DIR=$LOKAL/.alt.$$
@@ -571,6 +624,7 @@ befehl_setup() {
     echo "Die alte zuvor entfernen, falls sie eingetragen ist:"
     zeige_rueckbau_vertrauen "$alter_name"
   fi
+  merke_ca
   zeige_anleitung
 }
 
@@ -622,12 +676,38 @@ vorhandene() {
   for dienst in $DIENSTE; do container_von "$dienst"; done
 }
 
+# "compose down" mit gemeldetem Fehlschlag.
+entferne_container() {
+  local ausgabe
+  ausgabe=$(dc down --remove-orphans 2>&1) && return 0
+  printf '%s\n' "$ausgabe" | tail -n 8 | schwaerze | sed 's/^/    /' >&2
+  ursache "Die Container der Demo ließen sich nicht entfernen." \
+    "Meldung oben beheben, dann demo/demo.sh stop ausführen."
+  return 1
+}
+
 START_PID=""
 START_PROTOKOLL=""
+# Beendet "compose up" und wartet darauf: Sonst legt es während "compose down" noch Container an.
+# TERM, weil Hintergrundprozesse eines Skripts INT ignorieren.
+beende_start() {
+  [ -n "$START_PID" ] || return 0
+  local i=0
+  kill -TERM "$START_PID" 2>/dev/null
+  while kill -0 "$START_PID" 2>/dev/null && [ "$i" -lt 100 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  kill -0 "$START_PID" 2>/dev/null && kill -KILL "$START_PID" 2>/dev/null
+  wait "$START_PID" 2>/dev/null
+  START_PID=""
+}
 brich_start_ab() {
-  [ -n "$START_PID" ] && kill "$START_PID" 2>/dev/null
+  # Ein zweites Signal soll das Aufräumen nicht unterbrechen.
+  trap '' INT TERM HUP
   echo "Abgebrochen; entferne die gestarteten Container ..." >&2
-  dc down --remove-orphans >/dev/null 2>&1
+  beende_start
+  entferne_container
   rm -f "$START_PROTOKOLL"
   exit 130
 }
@@ -661,7 +741,7 @@ starte_dienste() {
   START_PROTOKOLL=$(mktemp "${TMPDIR:-/tmp}/devcafe-start.XXXXXX") || exit 1
   trap brich_start_ab INT TERM HUP
   echo "Starte die Dienste (höchstens $ZEITLIMIT s) ..."
-  dc up -d --pull never --no-build --remove-orphans --wait --wait-timeout "$ZEITLIMIT" >"$START_PROTOKOLL" 2>&1 &
+  dc_ersetze up -d --pull never --no-build --remove-orphans --wait --wait-timeout "$ZEITLIMIT" >"$START_PROTOKOLL" 2>&1 &
   START_PID=$!
   while kill -0 "$START_PID" 2>/dev/null; do
     sleep 1
@@ -669,7 +749,7 @@ starte_dienste() {
     # --wait-timeout gilt nicht für das Warten auf abhängige Dienste, deshalb zusätzlich eine eigene Grenze.
     if [ "$dauer" -ge "$ZEITLIMIT" ]; then
       abgelaufen=ja
-      kill "$START_PID" 2>/dev/null
+      beende_start
       break
     fi
     if [ $((dauer - gemeldet)) -ge 5 ]; then
@@ -677,11 +757,13 @@ starte_dienste() {
       echo "  ... $dauer s: $(staende)"
     fi
   done
-  wait "$START_PID" || status=$?
-  START_PID=""
+  if [ -n "$START_PID" ]; then
+    wait "$START_PID" || status=$?
+    START_PID=""
+  fi
   if [ "$abgelaufen" = ja ] || [ "$status" -ne 0 ]; then
     melde_start_fehler "$abgelaufen"
-    dc down --remove-orphans >/dev/null 2>&1
+    entferne_container
     rm -f "$START_PROTOKOLL"
     exit 1
   fi
@@ -691,6 +773,15 @@ starte_dienste() {
   zeige_bereit
 }
 
+# Dienste, deren Container nicht das zuletzt gebaute Image nutzen.
+veraltete_dienste() {
+  local dienst
+  for dienst in $DIENSTE; do
+    [ "$(docker inspect -f '{{.Image}}' "$(container_von "$dienst")" 2>/dev/null)" = \
+      "$(docker image inspect -f '{{.Id}}' "devcafe-demo/$dienst:lokal" 2>/dev/null)" ] || printf ' %s' "$dienst"
+  done
+}
+
 zeige_bereit() {
   echo "  Identity Server: https://login.example.com/realms/devcafe (Benutzer siehe demo/keycloak/README.md)"
   echo "  https://app.example.com zeigt die vorläufige Testseite aus T-022; Library und Client folgen."
@@ -698,7 +789,7 @@ zeige_bereit() {
 }
 
 befehl_start() {
-  local rechner=ja laeuft=""
+  local rechner=ja laeuft="" veraltet=""
   case "$#:${1:-}" in
     0:) ;;
     1:--ohne-rechnerpruefung) rechner=nein ;;
@@ -743,13 +834,19 @@ befehl_start() {
         "demo/demo.sh stop, danach erneut starten."
       exit 1
     fi
+    veraltet=$(veraltete_dienste)
+    if [ -n "$veraltet" ]; then
+      ursache "Die Demo läuft bereits, aber mit älteren Images:$veraltet. Seit dem Start wurde neu gebaut." \
+        "demo/demo.sh stop, danach erneut starten."
+      exit 1
+    fi
     echo "Die Demo läuft bereits und ist bereit. Neu starten (Ausgangszustand): demo/demo.sh stop, dann start."
     zeige_bereit
     return 0
   fi
   # Reste eines früheren Laufs entfernen, damit der Ausgangszustand sicher ist.
   if [ -n "$(vorhandene)" ]; then
-    dc down --remove-orphans >/dev/null 2>&1
+    entferne_container || exit 1
   fi
   starte_dienste
 }
@@ -796,9 +893,20 @@ befehl_remove() {
   [ -r "$MATERIAL/ca-name" ] && name=$(cat "$MATERIAL/ca-name")
   echo "Container, Netze und Images der Demo:"
   entferne_docker
+  merke_ca
   echo "Rückbau von Hand; demo.sh ändert weder Hosts-Datei noch Zertifikatsspeicher:"
   zeige_rueckbau_hosts
-  zeige_rueckbau_vertrauen "${name:-DevCafe Demo CA ...}"
+  local kopie behalten=nein
+  if braucht_ca_kopie; then
+    # Jede je eingetragene Stelle, deren Zertifikat noch aufgehoben ist.
+    for kopie in "$RUECKBAU"/*.crt; do
+      [ -s "$kopie" ] || continue
+      behalten=ja
+      kopie=${kopie##*/}
+      zeige_rueckbau_vertrauen "$(printf '%s' "${kopie%.crt}" | tr '_' ' ')"
+    done
+  fi
+  [ "$behalten" = ja ] || zeige_rueckbau_vertrauen "${name:-DevCafe Demo CA ...}"
   [ -d "$LOKAL" ] || return 0
   echo
   echo "Ich lösche aus $LOKAL:"
@@ -808,11 +916,18 @@ befehl_remove() {
     find "$eintrag" -print | sed 's/^/  /'
     rm -rf "$eintrag"
   done
-  if ! rmdir "$LOKAL" 2>/dev/null; then
-    echo "Nicht gelöscht, weil nicht von demo.sh angelegt: $(ls -A "$LOKAL" | tr '\n' ' ')" >&2
-    exit 1
+  if rmdir "$LOKAL" 2>/dev/null; then
+    echo "  $LOKAL"
+    return 0
   fi
-  echo "  $LOKAL"
+  if [ "$behalten" = ja ]; then
+    echo
+    echo "Es bleibt: $RUECKBAU (nur öffentliche Zertifikate, keine Schlüssel). Die Befehle oben brauchen sie."
+    echo "Nach dem Entfernen des Vertrauens selbst löschen: rm -r '$RUECKBAU' && rmdir '$LOKAL'"
+    [ "$(ls -A "$LOKAL")" = rueckbau ] && return 0
+  fi
+  echo "Nicht gelöscht, weil nicht von demo.sh angelegt: $(ls -A "$LOKAL" | grep -vx rueckbau | tr '\n' ' ')" >&2
+  exit 1
 }
 
 befehl=${1:-}

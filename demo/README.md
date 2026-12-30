@@ -121,7 +121,9 @@ Zertifikat. Wirkung: nimmt es in den Speicher des ganzen Rechners auf. Debian, U
 sudo cp demo/.lokal/material/ca.crt /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates
 ```
 
-Fedora, Arch und andere: den Befehl aus der Ausgabe von `setup` nehmen.
+Fedora, Arch und andere (ungetestet): den Befehl aus der Ausgabe von `setup` nehmen. Unter Arch und verwandten
+Distributionen legt `demo.sh` dafür eine Kopie des öffentlichen Zertifikats in `demo/.lokal/rueckbau/` an, damit sich
+das Vertrauen auch nach `setup --neu` oder `remove` noch entfernen lässt.
 
 **b) Chrome und Chromium (eigener Speicher, NSS), ohne Administratorrechte.** `certutil` kommt aus dem Paket
 `libnss3-tools`. Dessen Installation braucht Administratorrechte (Zweck: nur dieses Werkzeug; Wirkung: ein Paket mehr
@@ -177,6 +179,9 @@ demo/demo.sh stop
 
 Entfernt die Container. Der nächste Start beginnt wieder im Ausgangszustand.
 
+Nach einem erneuten `setup` bei laufender Demo verlangt `start` diesen Neustart, sobald sich Images geändert haben.
+`setup --neu` geht nur bei angehaltener Demo, sonst würde weiter das alte Zertifikat ausgeliefert.
+
 ## 6. Rückbau: alles rückgängig machen
 
 In dieser Reihenfolge, denn Schritt d löscht den Namen der Zertifizierungsstelle und die Datei.
@@ -198,6 +203,8 @@ Setze den Namen unten für `<CA-Name>` ein. Hast du einmal `setup --neu` genutzt
 | macOS | `security delete-certificate -c "<CA-Name>" -t "$HOME/Library/Keychains/login.keychain-db"` |
 | Windows, PowerShell ohne Administratorrechte | `certutil -user -delstore Root "<CA-Name>"` |
 | Linux System (Debian, Ubuntu, Mint), mit Administratorrechten | `sudo rm /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates --fresh` |
+| Linux System (Fedora und verwandte, ungetestet), mit Administratorrechten | `sudo rm /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust` |
+| Linux System (Arch und verwandte, ungetestet), mit Administratorrechten | `sudo trust anchor --remove "demo/.lokal/rueckbau/<CA-Name mit _ statt Leerzeichen>.crt"`, je Datei in diesem Ordner |
 | Linux Chrome, Chromium | `certutil -d sql:"$HOME/.pki/nssdb" -D -n "<CA-Name>"` oder in `chrome://certificate-manager` löschen |
 | Firefox, falls von Hand importiert | Einstellungen → Zertifikate anzeigen → Zertifizierungsstellen → `<CA-Name>` löschen |
 
@@ -223,6 +230,10 @@ $h="$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $h) | Where-Object
 demo/demo.sh remove
 ```
 
+Unter Arch und verwandten Distributionen (ungetestet) bleibt `demo/.lokal/rueckbau/` mit den öffentlichen
+Zertifikaten stehen, ohne Schlüssel und Geheimnisse. `remove` nennt die Befehle dazu. Hast du das Vertrauen entfernt,
+lösche den Rest: `rm -r demo/.lokal/rueckbau && rmdir demo/.lokal`.
+
 **Was bleibt:** Docker behält Basis-Images und den Bau-Zwischenspeicher. `docker builder prune` leert den
 Zwischenspeicher, allerdings **für alle deine Projekte**. Der Browser merkt sich noch bis zu einen Tag, dass er die
 zwei Namen nur per HTTPS aufruft. Ein installiertes `libnss3-tools` und den Projektordner entfernst du selbst.
@@ -237,7 +248,7 @@ zwei Namen nur per HTTPS aufruft. Ein installiertes `libnss3-tools` und den Proj
 | Browser zeigt eine fremde Seite oder findet die Adresse nicht | Name zeigt nicht auf deinen Rechner | Hosts-Eintrag prüfen, Browser neu starten. Bei einem Proxy die zwei Namen ausnehmen |
 | Zertifikatswarnung | Zertifikat fehlt im Speicher **dieses Browsers**, Browser nicht neu gestartet, oder altes Zertifikat nach `setup --neu` | Schritt 3 für diesen Browser; alte Einträge löschen. **Warnung nicht wegklicken** |
 | „nicht als vertrauenswürdig eingetragen“ | Schritt 3 fehlt | Die angezeigten Befehle ausführen |
-| Zertifikat abgelaufen oder Einrichtung unvollständig | Älter als 90 Tage oder Dateien fehlen | `demo/demo.sh setup --neu`, alte Stelle entfernen, neue eintragen |
+| Zertifikat abgelaufen oder Einrichtung unvollständig | Älter als 90 Tage oder Dateien fehlen | `demo/demo.sh stop`, dann `demo/demo.sh setup --neu`, alte Stelle entfernen, neue eintragen |
 | „Nach 120 s nicht bereit“ | Docker hat zu wenig Speicher oder Rechenzeit | Logauszug in der Meldung lesen, andere Programme beenden, erneut starten |
 | Docker meldet „Pool overlaps“ | Das interne Netz 172.31.213.0/29 ist belegt | Andere erste drei Stellen setzen: `DEMO_IDP_NETZ=172.31.214 demo/demo.sh start` |
 

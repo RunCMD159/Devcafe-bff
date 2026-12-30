@@ -16,7 +16,7 @@ SKRIPT=$DEMO/demo.sh
 HELFER=$HIER/oidc.mjs
 NGINX=nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 IMAGES="devcafe-demo/keycloak:lokal devcafe-demo/eingang:lokal devcafe-demo/bff:lokal devcafe-demo/bestell-api:lokal devcafe-demo/zertifikat:lokal"
-ERWARTET=159 # Anzahl der Prüfungen: eine abgebrochene Gruppe darf nicht grün werden.
+ERWARTET=182 # Anzahl der Prüfungen: eine abgebrochene Gruppe darf nicht grün werden.
 ISSUER=https://login.example.com/realms/devcafe
 OIDC=$ISSUER/protocol/openid-connect
 RUECKGABE=https://app.example.com/bff/callback
@@ -175,6 +175,100 @@ zeitueberschreitung() {
   aus=$(DEMO_ACCESS_TOKEN_SEKUNDEN=viel start --ohne-rechnerpruefung)
   gleich "REQ-054: ungültige Laufzeit wird abgelehnt" "$?" 1
   enthaelt "REQ-054: ungültige Laufzeit: nennt die Variable" "$aus" "DEMO_ACCESS_TOKEN_SEKUNDEN"
+}
+
+# ---------- Abbruch während des Starts ----------
+# Ersatz für docker: "compose up" ist ein langlaufender Prozess mit eigener PID, "compose down" merkt sich, ob er
+# dabei noch lebt. Alles andere geht an Docker. Container entstehen keine.
+up_beendet() { [ -s "$W/up-pid" ] && ! kill -0 "$(cat "$W/up-pid")" 2>/dev/null; }
+beende_rest() {
+  [ -s "$W/up-pid" ] && kill -KILL "$(cat "$W/up-pid")" 2>/dev/null
+  rm -f "$W/up-pid" "$W/down-zu-frueh"
+}
+# Startet im Hintergrund in eigener Prozessgruppe und sendet das Signal, sobald "compose up" läuft.
+brich_ab() { # Signal, gruppe|skript, VAR=WERT ...
+  local sig=$1 ziel=$2 pid i=0
+  shift 2
+  beende_rest
+  set -m
+  env "$@" PATH="$W/bin-abbruch:$PATH" bash "$SKRIPT" start --ohne-rechnerpruefung >"$W/abbruch.log" 2>&1 &
+  pid=$!
+  set +m
+  while [ ! -s "$W/up-pid" ] && kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+  # Strg+C trifft die ganze Gruppe; TERM und HUP hier nur das Skript, sonst träfen sie docker direkt.
+  if [ "$ziel" = gruppe ]; then kill -"$sig" -- -"$pid" 2>/dev/null; else kill -"$sig" "$pid" 2>/dev/null; fi
+  wait "$pid"
+  ABBRUCH_STATUS=$?
+}
+mit_ersatz() { PATH="$W/bin-abbruch:$PATH" bash "$SKRIPT" start --ohne-rechnerpruefung 2>&1; }
+
+abbruch() {
+  local aus sig ziel
+  mkdir "$W/bin-abbruch"
+  cat >"$W/bin-abbruch/docker" <<ENDE
+#!/bin/sh
+art=""
+if [ "\$1" = compose ]; then
+  for a in "\$@"; do case "\$a" in up | down) art=\$a; break ;; esac; done
+fi
+case "\$art" in
+  up) echo \$\$ >"$W/up-pid"; [ "\${TAUB:-}" = 1 ] && trap '' TERM; exec sleep 60 ;;
+  down)
+    [ -s "$W/up-pid" ] && kill -0 "\$(cat "$W/up-pid")" 2>/dev/null && : >"$W/down-zu-frueh"
+    [ "\${DOWN_FEHLER:-}" = 1 ] && { echo "simulierter Fehler beim Entfernen" >&2; exit 1; }
+    exit 0 ;;
+esac
+exec "$(command -v docker)" "\$@"
+ENDE
+  chmod 700 "$W/bin-abbruch/docker"
+
+  beende_rest
+  DEMO_START_ZEITLIMIT=3 mit_ersatz >/dev/null
+  gleich "REQ-050: Zeitlimit: Fehlerstatus" "$?" 1
+  wahr "REQ-050: Zeitlimit: docker compose up ist beendet" up_beendet
+  falsch "REQ-050: Zeitlimit: down erst nach dem Ende von up" test -e "$W/down-zu-frueh"
+
+  for sig in INT TERM HUP; do
+    ziel=skript
+    [ "$sig" = INT ] && ziel=gruppe
+    brich_ab "$sig" "$ziel"
+    gleich "REQ-050: Abbruch mit $sig: Status 130" "$ABBRUCH_STATUS" 130
+    wahr "REQ-050: Abbruch mit $sig: docker compose up ist beendet" up_beendet
+    falsch "REQ-050: Abbruch mit $sig: down erst nach dem Ende von up" test -e "$W/down-zu-frueh"
+  done
+
+  brich_ab TERM skript TAUB=1
+  wahr "REQ-050: reagiert up nicht auf TERM, wird es hart beendet" up_beendet
+  falsch "REQ-050: auch dann down erst nach dem Ende von up" test -e "$W/down-zu-frueh"
+
+  brich_ab TERM skript DOWN_FEHLER=1
+  aus=$(cat "$W/abbruch.log")
+  enthaelt "REQ-050: Abbruch: gescheitertes down wird gemeldet" "$aus" "ließen sich nicht entfernen"
+  enthaelt "REQ-050: Abbruch: gescheitertes down zeigt die Meldung" "$aus" "simulierter Fehler beim Entfernen"
+  beende_rest
+  aus=$(DOWN_FEHLER=1 DEMO_START_ZEITLIMIT=3 mit_ersatz)
+  enthaelt "REQ-050: Zeitlimit: gescheitertes down wird gemeldet" "$aus" "ließen sich nicht entfernen"
+  beende_rest
+}
+
+# ---------- Erneuern bei laufender Demo ----------
+laufende_demo() {
+  local aus vorher summe i=devcafe-demo/bff:lokal
+  vorher=$(ids | sort)
+  summe=$(cksum "$M"/*)
+  bash "$SKRIPT" setup --neu >/dev/null 2>&1
+  gleich "REQ-050: setup --neu bei laufender Demo wird abgelehnt" "$?" 1
+  gleich "REQ-050: setup --neu bei laufender Demo ersetzt nichts" "$(cksum "$M"/*)" "$summe"
+  sichere_images || { fehlt "REQ-050: Images für die Prüfung sichern"; return 1; }
+  # Ein anderes Image unter demselben Namen: so, als hätte setup neu gebaut.
+  docker tag devcafe-demo/bestell-api:lokal "$i"
+  aus=$(start --ohne-rechnerpruefung)
+  gleich "REQ-050: laufende Demo mit älteren Images: Fehlerstatus" "$?" 1
+  enthaelt "REQ-050: ältere Images: nennt den Dienst" "$aus" "älteren Images: bff"
+  enthaelt "REQ-050: ältere Images: nennt die Abhilfe" "$aus" "demo/demo.sh stop"
+  gleich "REQ-050: ältere Images: nichts geändert" "$(ids | sort)" "$vorher"
+  docker tag "$(sicherung "$i")" "$i"
+  stelle_images_her
 }
 
 # ---------- Start ----------
@@ -541,8 +635,10 @@ if vorbereitung; then
   rechnerpruefung
   fehlendes_image
   zeitueberschreitung
+  abbruch
   if erster_start; then
     erneuter_start
+    laufende_demo
     netze
     haertung
     eingang
