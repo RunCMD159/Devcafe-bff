@@ -177,7 +177,7 @@ tasks:
     depends_on: [T-007, T-008, T-009, T-010, T-011, T-012]
     owns: ["docs/praesentation/README.md", "docs/praesentation/vortragspfad.md"]
     model_hint: sonnet
-    status: doing
+    status: done
     notes: "Übersicht ohne Code und Protokollparameter, für Management verständlich. Minuten als Richtwerte kennzeichnen."
 
   - id: T-014
