@@ -13,7 +13,9 @@ import org.springframework.security.oauth2.core.OAuth2AccessToken;
 public interface AccessTokens {
 
   /**
-   * @return ein Access Token mit mehr als 10 Sekunden Restlaufzeit
+   * @return ein Access Token, das nicht kurz vor dem Ablauf steht: Erneuert wird ab 10 Sekunden Restlaufzeit, bei
+   *     Tokens mit weniger als 20 Sekunden Laufzeit ab deren Hälfte. Liefert der Identity Server selbst ein kürzeres,
+   *     kommt es so zurück. Ohne Angabe zur Laufzeit gelten 60 Sekunden.
    * @throws SitzungBeendet wenn es keine Session (mehr) gibt; Antwort 401
    * @throws AccessTokenNichtVerfuegbar wenn gerade nicht erneuert werden kann; Antwort 503, die Session bleibt
    */

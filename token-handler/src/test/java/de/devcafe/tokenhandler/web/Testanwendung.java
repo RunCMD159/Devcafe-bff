@@ -1,6 +1,11 @@
 package de.devcafe.tokenhandler.web;
 
 import de.devcafe.tokenhandler.AccessTokens;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -91,6 +96,29 @@ class Testanwendung {
       var token = tokens.gueltiges().getTokenValue();
       angekommen.incrementAndGet();
       return token;
+    }
+
+    /** Schreibt schon in den Strom, bevor das Token verlangt wird. */
+    @RequestMapping("/api/strom")
+    void strom(OutputStream aus) throws IOException {
+      aus.write("vorab".getBytes(StandardCharsets.US_ASCII));
+      var token = tokens.gueltiges().getTokenValue();
+      aus.write(token.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** Wie {@link #strom}, mit einem Writer. */
+    @RequestMapping("/api/schreiber")
+    void schreiber(Writer aus) throws IOException {
+      aus.write("vorab");
+      aus.write(tokens.gueltiges().getTokenValue());
+    }
+
+    /** Die Antwort ist schon unterwegs, wenn das Token verlangt wird. */
+    @RequestMapping("/api/abgeschickt")
+    void abgeschickt(HttpServletResponse antwort) throws IOException {
+      antwort.getWriter().write("vorab");
+      antwort.flushBuffer();
+      tokens.gueltiges();
     }
 
     @RequestMapping("/api/spaeter")

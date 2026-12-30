@@ -29,7 +29,8 @@ public class TokenFehlerAntwort implements HandlerExceptionResolver, Ordered {
       Exception fehler) {
     HttpStatus status;
     if (fehler instanceof SitzungBeendet beendet) {
-      if (beendet.cookieLoeschen()) {
+      // Eine schon abgeschickte Antwort nimmt weder Cookie noch Inhalt mehr an; sie gilt trotzdem als beantwortet.
+      if (beendet.cookieLoeschen() && !antwort.isCommitted()) {
         Cookies.loescheSitzung(antwort);
       }
       status = HttpStatus.UNAUTHORIZED;

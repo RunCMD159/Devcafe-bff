@@ -16,6 +16,7 @@ public final class Haltepunkt {
   private final CountDownLatch offen = new CountDownLatch(1);
   private final Consumer<Haltepunkt> beimFreigeben;
   private volatile boolean verarbeiten;
+  volatile boolean nurRefresh;
 
   Haltepunkt(Consumer<Haltepunkt> beimFreigeben) {
     this.beimFreigeben = beimFreigeben;

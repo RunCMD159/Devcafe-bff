@@ -247,6 +247,18 @@ public final class TestIdentityServer implements AutoCloseable {
     return halt;
   }
 
+  /** Wie {@link #halteAn} am Token-Endpunkt, aber nur für Refreshs: Logins laufen derweil weiter. */
+  public Haltepunkt halteRefreshAn() {
+    var halt = halteAn(Endpunkt.TOKEN);
+    halt.nurRefresh = true;
+    return halt;
+  }
+
+  /** Wert von {@code expires_in} in folgenden Token-Antworten, {@code null} lässt die Angabe weg. */
+  public void setzeExpiresIn(Object angabe) {
+    ausgabe.setzeExpiresIn(angabe);
+  }
+
   /**
    * Für die Zeit zwischen zwei Tests: Störungen, Zähler, Codes, Tokens und Einstellungen wie nach dem Start; ein
    * gestoppter Server läuft wieder. Port, Schlüssel, Zertifikat, Client-Geheimnis und erlaubte Rückgabeadressen bleiben,
@@ -455,7 +467,7 @@ public final class TestIdentityServer implements AutoCloseable {
 
       Antwort antwort = null;
       var halt = haltepunkte.get(endpunkt);
-      if (halt == null || halt.halte()) {
+      if (halt == null || halt.nurRefresh && !"refresh_token".equals(grantTyp) || halt.halte()) {
         antwort = antworte(anfrage);
       }
       vorDemProtokollieren.run();

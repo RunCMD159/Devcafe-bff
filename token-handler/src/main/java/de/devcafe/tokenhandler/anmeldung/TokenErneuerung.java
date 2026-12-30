@@ -8,12 +8,14 @@ import de.devcafe.tokenhandler.ablage.Sitzungen;
 import de.devcafe.tokenhandler.web.SitzungsAnmeldung;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
@@ -147,13 +149,13 @@ public class TokenErneuerung implements AccessTokens {
       }
       throw e;
     }
-    LOG.info("Access Token erneuert.");
     // Das ID Token der Antwort bleibt ungenutzt und damit ungeprüft: Als Hinweis beim Logout genügt das erste.
     var neu = new OAuth2AuthorizedClient(client.getClientRegistration(), client.getPrincipalName(),
         LoginErfolg.aufUhr(antwort.getAccessToken(), beginn),
         antwort.getRefreshToken() != null ? antwort.getRefreshToken() : client.getRefreshToken());
-    var gespeichert = sitzungen.aendern(kennung,
-        alt -> new Sitzung(neu, alt.idToken(), alt.anzeigename(), alt.erstellt(), alt.zuletztBenutzt()));
+    var gespeichert = speichere(kennung, neu);
+    // Erst jetzt: Scheitert das Speichern, ist die Warnung der einzige Eintrag zu diesem Refresh (REQ-053).
+    LOG.info("Access Token erneuert.");
     if (gespeichert.isEmpty()) {
       // Inzwischen abgemeldet oder abgelaufen: Die Session entsteht nicht neu.
       verwerfe(neu);
@@ -162,19 +164,52 @@ public class TokenErneuerung implements AccessTokens {
     return neu.getAccessToken();
   }
 
-  /** Tokens, die nach dem Ende ihrer Session ankamen. T-032 widerruft hier das Refresh Token (REQ-042). */
+  // Das alte Refresh Token ist jetzt verbraucht, das neue gibt es nur hier. Ein zweiter Versuch ist gefahrlos: Er
+  // ersetzt dasselbe und nur in einer vorhandenen Session. Scheitert auch er, ist das neue Token verloren, und der
+  // nächste Refresh beendet bei Rotation die Session. Ein Zwischenspeicher neben der Ablage wäre dem Logout entzogen.
+  private Optional<Sitzung> speichere(String kennung, OAuth2AuthorizedClient neu) {
+    UnaryOperator<Sitzung> ersetzen =
+        alt -> new Sitzung(neu, alt.idToken(), alt.anzeigename(), alt.erstellt(), alt.zuletztBenutzt());
+    try {
+      return sitzungen.aendern(kennung, ersetzen);
+    } catch (RuntimeException erster) {
+      try {
+        return sitzungen.aendern(kennung, ersetzen);
+      } catch (RuntimeException zweiter) {
+        verwerfe(neu);
+        throw zweiter;
+      }
+    }
+  }
+
+  /**
+   * Tokens, die in keine Session mehr kommen, weil sie endete oder das Speichern scheiterte. T-032 widerruft hier das
+   * Refresh Token (REQ-042).
+   */
   private void verwerfe(OAuth2AuthorizedClient verwaist) {
     // Noch ohne Widerruf.
   }
 
   private SitzungBeendet beende(String kennung, String grund) {
-    sitzungen.loeschen(kennung);
-    LOG.warn("Erneuerung des Access Token fehlgeschlagen: {}, Session beendet.", grund);
-    return new SitzungBeendet(true);
+    // Nur wer die Session selbst entfernt hat, darf das Cookie löschen: War sie schon weg, etwa durch einen neuen Login,
+    // gehört das Cookie im Browser inzwischen zu dessen Session.
+    var entfernt = sitzungen.loeschen(kennung).isPresent();
+    LOG.warn("Erneuerung des Access Token fehlgeschlagen: {}, {}.", grund,
+        entfernt ? "Session beendet" : "Session bestand nicht mehr");
+    return new SitzungBeendet(entfernt);
   }
 
   private boolean gilt(OAuth2AccessToken token) {
     Instant ablauf = token.getExpiresAt();
-    return ablauf != null && sitzungen.jetzt().plus(VORLAUF).isBefore(ablauf);
+    if (ablauf == null) {
+      return false;
+    }
+    // Höchstens die halbe Laufzeit: Sonst wäre ein kurzlebiges Token schon bei der Ausgabe fällig.
+    var vorlauf = VORLAUF;
+    if (token.getIssuedAt() != null) {
+      var haelfte = Duration.between(token.getIssuedAt(), ablauf).dividedBy(2);
+      vorlauf = haelfte.compareTo(VORLAUF) < 0 ? haelfte : VORLAUF;
+    }
+    return sitzungen.jetzt().plus(vorlauf).isBefore(ablauf);
   }
 }

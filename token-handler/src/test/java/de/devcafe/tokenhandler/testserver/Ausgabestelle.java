@@ -43,6 +43,8 @@ final class Ausgabestelle {
   private String benutzer;
   private String anzeigename;
   private String ausstellerImIdToken;
+  private boolean eigenesExpiresIn;
+  private Object expiresIn;
   private int nummer;
 
   Ausgabestelle(Clock uhr) {
@@ -109,7 +111,14 @@ final class Ausgabestelle {
     benutzer = "anna";
     anzeigename = "Anna Beispiel";
     ausstellerImIdToken = null;
+    eigenesExpiresIn = false;
+    expiresIn = null;
     nummer = 0;
+  }
+
+  synchronized void setzeExpiresIn(Object angabe) {
+    eigenesExpiresIn = true;
+    expiresIn = angabe;
   }
 
   String schluesselAlsJson() {
@@ -208,7 +217,10 @@ final class Ausgabestelle {
       String clientId) {
     var antwort = new LinkedHashMap<String, Object>();
     antwort.put("token_type", "Bearer");
-    antwort.put("expires_in", accessLaufzeit.toSeconds());
+    var angabe = eigenesExpiresIn ? expiresIn : Long.valueOf(accessLaufzeit.toSeconds());
+    if (angabe != null) {
+      antwort.put("expires_in", angabe);
+    }
     antwort.put("scope", "openid profile");
     var access = ansprueche(anmeldung, issuer, "bestell-api").claim("azp", clientId).claim("scope", "openid profile");
     antwort.put("access_token", signiere(access.build()));
