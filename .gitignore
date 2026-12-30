@@ -1,2 +1,13 @@
 node_modules/
 dist/
+
+# Maven
+target/
+
+# Angular-Ausgaben
+client/dist/
+client/.angular/
+coverage/
+
+# Lokal erzeugte Zertifikate und Geheimnisse der Demo
+demo/.lokal/
