@@ -166,7 +166,7 @@ tasks:
     depends_on: [T-006]
     owns: ["docs/praesentation/vertiefung-ablaeufe.md"]
     model_hint: sonnet
-    status: doing
+    status: done
     notes: "Je ein Diagramm für Login, API-Aufruf, Refresh und Logout. Überall erkennbar, wo Tokens und Cookies liegen."
 
   # Welle 2: Rahmen (parallel)
