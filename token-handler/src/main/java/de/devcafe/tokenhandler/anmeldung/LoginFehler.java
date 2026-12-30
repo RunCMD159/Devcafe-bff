@@ -11,6 +11,7 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -31,11 +32,20 @@ class LoginFehler implements AuthenticationFailureHandler {
   @Override
   public void onAuthenticationFailure(HttpServletRequest anfrage, HttpServletResponse antwort,
       AuthenticationException fehler) throws IOException {
-    var art = fehler instanceof OAuth2AuthenticationException o && BEKANNT.contains(o.getError().getErrorCode())
-        ? o.getError().getErrorCode() : "unbekannt";
+    var art = art(fehler);
     // Nur Art und Klasse: Meldungen können code, state oder Antworten des Identity Servers enthalten.
     abweisen(antwort, nichtErreichbar(fehler) ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
         art + " (" + NestedExceptionUtils.getMostSpecificCause(fehler).getClass().getSimpleName() + ")");
+  }
+
+  /** Der OAuth-Fehlercode, wenn er bekannt ist. */
+  static String art(Throwable fehler) {
+    var code = switch (fehler) {
+      case OAuth2AuthenticationException e -> e.getError().getErrorCode();
+      case OAuth2AuthorizationException e -> e.getError().getErrorCode();
+      default -> null;
+    };
+    return code != null && BEKANNT.contains(code) ? code : "unbekannt";
   }
 
   /** @param grund fester oder geprüfter Text, nie ein Wert aus der Anfrage */

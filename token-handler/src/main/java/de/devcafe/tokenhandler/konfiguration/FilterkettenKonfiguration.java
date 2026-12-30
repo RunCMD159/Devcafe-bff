@@ -4,11 +4,13 @@ import de.devcafe.tokenhandler.ablage.OffeneLogins;
 import de.devcafe.tokenhandler.ablage.Sitzungen;
 import de.devcafe.tokenhandler.anmeldung.Anmeldung;
 import de.devcafe.tokenhandler.anmeldung.IdentityServerVerbindung;
+import de.devcafe.tokenhandler.anmeldung.TokenErneuerung;
 import de.devcafe.tokenhandler.anmeldung.Registrierung;
 import de.devcafe.tokenhandler.web.Antworten;
 import de.devcafe.tokenhandler.web.BenutzerController;
 import de.devcafe.tokenhandler.web.CsrfHeaderFilter;
 import de.devcafe.tokenhandler.web.SitzungsFilter;
+import de.devcafe.tokenhandler.web.TokenFehlerAntwort;
 import de.devcafe.tokenhandler.web.UnzulaessigeAnfrage;
 import jakarta.servlet.DispatcherType;
 import java.util.ArrayList;
@@ -134,6 +136,16 @@ class FilterkettenKonfiguration {
   IdentityServerVerbindung identityServerVerbindung(
       @Qualifier("tokenHandlerSslContext") ObjectProvider<SSLContext> vertrauen) {
     return new IdentityServerVerbindung(vertrauen.getIfAvailable());
+  }
+
+  @Bean
+  TokenErneuerung accessTokens(Sitzungen sitzungen, IdentityServerVerbindung verbindung) {
+    return new TokenErneuerung(sitzungen, verbindung);
+  }
+
+  @Bean
+  TokenFehlerAntwort tokenFehlerAntwort() {
+    return new TokenFehlerAntwort();
   }
 
   @Bean

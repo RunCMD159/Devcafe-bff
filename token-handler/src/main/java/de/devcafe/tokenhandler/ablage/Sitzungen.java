@@ -26,6 +26,11 @@ public class Sitzungen {
     this.uhr = uhr;
   }
 
+  /** Die Zeit der Library, nach der sie jeden Ablauf beurteilt. */
+  public Instant jetzt() {
+    return uhr.instant();
+  }
+
   /**
    * Legt nach einem Login eine Session an. Die Kennung ist immer neu; eine vom Browser mitgebrachte wird nie
    * übernommen (REQ-026, REQ-028).

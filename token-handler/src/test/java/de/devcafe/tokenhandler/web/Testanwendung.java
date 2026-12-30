@@ -1,5 +1,6 @@
 package de.devcafe.tokenhandler.web;
 
+import de.devcafe.tokenhandler.AccessTokens;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -7,6 +8,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -16,6 +18,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.RouterFunctions;
+import org.springframework.web.servlet.function.ServerResponse;
 
 /** Fremde Anwendung, die nur die Library einbindet. Die Controller zählen, was bei ihnen ankommt. */
 @SpringBootConfiguration
@@ -51,8 +56,21 @@ class Testanwendung {
     return new Stelluhr();
   }
 
+  /** Eine funktionale Route, wie sie ein Gateway benutzt. */
+  @Bean
+  RouterFunction<ServerResponse> funktion(AccessTokens tokens, Ziele ziele) {
+    return RouterFunctions.route().GET("/api/funktion", anfrage -> {
+      var token = tokens.gueltiges().getTokenValue();
+      ziele.angekommen.incrementAndGet();
+      return ServerResponse.ok().body(token);
+    }).build();
+  }
+
   @RestController
   static class Ziele {
+    @Autowired
+    private AccessTokens tokens;
+
     final AtomicInteger angekommen = new AtomicInteger();
 
     // Ohne Angabe der Methode: Jede Methode käme hier an.
@@ -66,6 +84,13 @@ class Testanwendung {
     String wer() {
       var anmeldung = (SitzungsAnmeldung) SecurityContextHolder.getContext().getAuthentication();
       return anmeldung.sitzung().anzeigename();
+    }
+
+    @RequestMapping("/api/token")
+    String token() {
+      var token = tokens.gueltiges().getTokenValue();
+      angekommen.incrementAndGet();
+      return token;
     }
 
     @RequestMapping("/api/spaeter")
