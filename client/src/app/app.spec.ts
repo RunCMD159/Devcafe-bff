@@ -272,7 +272,9 @@ describe('App', () => {
     await warte();
 
     expect(aktionen()).toEqual(['Anmelden']);
-    expect(meldung()).toContain('Sitzung ist beendet');
+    expect(meldung()).toContain('Abmeldung beim Identity Server ist nicht bestätigt');
+    expect(meldung()).toContain('alle Fenster dieses Browsers schließen');
+    expect(navigiere).not.toHaveBeenCalled();
     expect(element().querySelectorAll('li')).toHaveLength(0);
     expect(element().textContent).not.toContain('Anna Beispiel');
   });

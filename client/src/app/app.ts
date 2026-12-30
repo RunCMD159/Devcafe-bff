@@ -20,6 +20,12 @@ type Sitzung =
   | { readonly art: 'angemeldet'; readonly name: string };
 
 const ABGELAUFEN = 'Die Sitzung ist beendet. Bitte erneut anmelden.';
+/**
+ * Sicherheit: Ohne Aufruf der Logout-Adresse kann die Sitzung beim Identity Server weiterbestehen, und
+ * „Anmelden“ ließe die nächste Person am Browser ohne Zugangsdaten hinein.
+ */
+const UNBESTAETIGT =
+  'Abgemeldet. Die Abmeldung beim Identity Server ist nicht bestätigt: Bitte alle Fenster dieses Browsers schließen.';
 
 /** Sicherheit: Nur feste Texte. Inhalte einer Fehlerantwort erreichen die Seite nie. */
 const PROBLEM: Record<Exclude<Ursache, 'abgemeldet'>, string> = {
@@ -88,6 +94,11 @@ export class App {
       try {
         antwort = await this.bff.abmelden();
       } catch (fehler) {
+        // 401: Im BFF gibt es keine Sitzung mehr (abgelaufen oder erste Antwort verloren), eine Adresse fehlt.
+        if (ursacheVon(fehler) === 'abgemeldet') {
+          this.verwerfe(UNBESTAETIGT);
+          return;
+        }
         // Ob das BFF die Sitzung beendet hat, ist offen: keine Abmeldung behaupten.
         this.melde(
           fehler,
@@ -101,9 +112,7 @@ export class App {
       try {
         this.navigiere(leseLogoutAdresse(antwort));
       } catch {
-        this.meldung.set(
-          'Abgemeldet. Die Abmeldung beim Identity Server war nicht möglich: Bitte den Browser schließen.',
-        );
+        this.meldung.set(UNBESTAETIGT);
       }
     });
   }
