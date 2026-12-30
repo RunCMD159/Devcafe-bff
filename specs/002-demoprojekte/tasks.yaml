@@ -42,11 +42,11 @@ tasks:
     depends_on: [T-018]
     owns: ["demo/gate.sh", "demo/scan/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "demo/gate.sh"
     notes: >-
       Teile einzeln aufrufbar: java, client, scan, e2e; ohne Angabe java, client und scan. Noch fehlende Teile melden sich deutlich
-      als "nicht vorhanden", nie als bestanden. Scan: osv-scanner 2.8.0 auf SBOMs, Lockfiles und Images, Gitleaks wie in
+      als "nicht vorhanden", nie als bestanden. Scan: osv-scanner v2.8.0 auf SBOMs, Lockfiles und Images, Gitleaks wie in
       tools/praesentation; Abbruch ab Stufe "hoch". Ausnahmen nur in einer Datei mit Begründung und Ablaufdatum; abgelaufene
       schlagen fehl. Negativtest mit einer bekannt verwundbaren SBOM. Vorher Herausgeber und Digest des Scanner-Images prüfen
       und Freigabe für den Download einholen. Der Scanner sendet Paketnamen und Versionen an osv.dev.
@@ -58,7 +58,7 @@ tasks:
     depends_on: [T-019]
     owns: ["demo/demo.sh", "demo/zertifikat/**", "demo/pruefungen/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "demo/pruefungen/setup.sh"
     notes: >-
       demo.sh setup erzeugt in einem Container nach demo/.lokal/: Zertifizierungsstelle mit kritischen Name Constraints nur für die
@@ -77,7 +77,7 @@ tasks:
     status: todo
     gate: "demo/pruefungen/betrieb.sh"
     notes: >-
-      Images mit Digest, für AMD64 und ARM64 prüfen (nginx 1.30.9-alpine, node 24.24.0-alpine). Keycloak 26.8.3 als optimiertes
+      Images mit Digest, für AMD64 und ARM64 prüfen (nginx 1.30.9-alpine, node 24.24.0-alpine). Keycloak 26.8.4-1 als optimiertes
       Image, Realm-Import mit Platzhaltern für Secret und Laufzeit (Standard 60 s), ohne Volume. Session und Refresh Token
       gelten länger als die Demo. Exakte Redirect- und Logout-Adressen, PKCE S256 Pflicht, Empfänger (Audience) für die
       Bestell-API, nur erfundene Benutzer. Nur 127.0.0.1:443 veröffentlichen, Admin-Oberfläche über den Eingang gesperrt,
