@@ -5,8 +5,11 @@ import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,10 +37,18 @@ class SicherheitsKonfiguration {
 
   static final String EMPFAENGER = "bestell-api";
 
+  // Nennt die Einstellung, nie ihren Wert: Er kann Zugangsdaten enthalten.
+  static final String AUSSTELLER_UNGUELTIG =
+      "bestell-api.issuer muss eine https-Adresse ohne Benutzerangabe sein (http nur für 127.0.0.1, ::1 oder localhost).";
+
+  // Schreibweisen, wie URI.getHost sie liefert.
+  private static final Set<String> EIGENER_RECHNER = Set.of("127.0.0.1", "[::1]", "localhost");
+
   private static final String METADATEN_FILTER = "metadaten";
 
   @Bean
   JwtDecoder jwtDecoder(@Value("${bestell-api.issuer}") String issuer) {
+    pruefeAussteller(issuer);
     // Feste Adresse der Schlüssel statt Discovery: Die API startet, ohne den Identity Server zu erreichen.
     // Geladen wird erst beim ersten Token; der Aussteller wird trotzdem bei jedem Token geprüft.
     var decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/protocol/openid-connect/certs").build();
@@ -49,6 +60,23 @@ class SicherheitsKonfiguration {
     var empfaenger = new JwtClaimValidator<List<String>>("aud", aud -> aud != null && aud.contains(EMPFAENGER));
     decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<Jwt>(zeit, new JwtIssuerValidator(issuer), empfaenger));
     return decoder;
+  }
+
+  /** Über diese Adresse kommen die Signaturschlüssel: Ungeschützt ließen sie sich unterwegs austauschen. */
+  private static void pruefeAussteller(String issuer) {
+    URI adresse;
+    try {
+      adresse = new URI(issuer);
+    } catch (URISyntaxException fehler) {
+      // Ohne Ursache: Ihre Meldung enthält den Wert.
+      throw new IllegalStateException(AUSSTELLER_UNGUELTIG);
+    }
+    var rechner = adresse.getHost();
+    var geschuetzt = "https".equalsIgnoreCase(adresse.getScheme())
+        || "http".equalsIgnoreCase(adresse.getScheme()) && rechner != null && EIGENER_RECHNER.contains(rechner);
+    if (!geschuetzt || rechner == null || adresse.getRawUserInfo() != null) {
+      throw new IllegalStateException(AUSSTELLER_UNGUELTIG);
+    }
   }
 
   @Bean
