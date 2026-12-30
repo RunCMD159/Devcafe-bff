@@ -207,7 +207,7 @@ tasks:
     depends_on: [T-028]
     owns: ["token-handler/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "./mvnw -B -pl token-handler verify"
     notes: >-
       Protokoll vollständig über Spring Security: Authorization Code, PKCE S256, state, Nonce. Eigene Ablage über dessen
@@ -221,7 +221,7 @@ tasks:
     depends_on: [T-030]
     owns: ["token-handler/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "./mvnw -B -pl token-handler verify"
     notes: >-
       Toleranz 10 s statt 60 s. Nach dem Warten auf die Sperre Tokens neu lesen, nur bei vorhandener Session speichern. invalid_grant
