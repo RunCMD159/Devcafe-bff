@@ -1,0 +1,79 @@
+{
+  "realm": "devcafe",
+  "displayName": "DevCafe Demo",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["de"],
+  "defaultLocale": "de",
+  "accessTokenLifespan": "${DEMO_ACCESS_TOKEN_SEKUNDEN}",
+  "ssoSessionIdleTimeout": 36000,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "clients": [
+    {
+      "clientId": "bestell-bff",
+      "name": "BFF der Bestellanwendung",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${DEMO_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["https://app.example.com/bff/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://app.example.com/"
+      },
+      "defaultClientScopes": ["basic", "profile"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "empfaenger-bestell-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "bestell-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    { "clientId": "admin-cli", "enabled": false, "publicClient": true, "standardFlowEnabled": false, "directAccessGrantsEnabled": false },
+    { "clientId": "account", "enabled": false },
+    { "clientId": "account-console", "enabled": false, "publicClient": true },
+    { "clientId": "security-admin-console", "enabled": false, "publicClient": true }
+  ],
+  "users": [
+    {
+      "username": "anna",
+      "enabled": true,
+      "firstName": "Anna",
+      "lastName": "Beispiel",
+      "email": "anna@example.com",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "anna-demo-2026", "temporary": false }]
+    },
+    {
+      "username": "ben",
+      "enabled": true,
+      "firstName": "Ben",
+      "lastName": "Muster",
+      "email": "ben@example.com",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "ben-demo-2026", "temporary": false }]
+    }
+  ]
+}

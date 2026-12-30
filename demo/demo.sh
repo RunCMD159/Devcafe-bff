@@ -10,16 +10,23 @@
 #                           Standardort ist von Git ausgenommen.
 #   DEMO_TESTMODUS=1        Nur für demo/pruefungen: erlaubt die Ersatzwerte DEMO_TEST_HOSTS,
 #                           DEMO_TEST_WINDOWS_HOSTS, DEMO_TEST_PLATTFORM, DEMO_TEST_PORT und
-#                           DEMO_TEST_VERTRAUENSDATEI. Im Testmodus werden nie Dienste gestartet.
+#                           DEMO_TEST_VERTRAUENSDATEI. Im Testmodus werden nie Dienste gestartet, angehalten
+#                           oder entfernt.
+#   DEMO_ACCESS_TOKEN_SEKUNDEN  Laufzeit des Access Token in Sekunden (Standard 60, erlaubt 15 bis 3600).
+#   DEMO_START_ZEITLIMIT    Sekunden, die start auf die Bereitschaft wartet (Standard 120).
 #
 # Status: 0 erledigt, 1 Voraussetzung fehlt oder Fehler, 2 falscher Aufruf,
-#         3 Voraussetzungen erfüllt, aber die Dienste gibt es noch nicht (T-021).
+#         3 Testmodus: Voraussetzungen erfüllt, es wurde nichts gestartet.
 set -u
 umask 077
 
 DEMO_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
 ZERT_DIR=$DEMO_DIR/zertifikat
 IMAGE=devcafe-demo/zertifikat:lokal
+IMAGES_DIENSTE="devcafe-demo/keycloak:lokal devcafe-demo/eingang:lokal"
+PROJEKT=${COMPOSE_PROJECT_NAME:-devcafe-demo}
+SEKUNDEN=${DEMO_ACCESS_TOKEN_SEKUNDEN:-60}
+ZEITLIMIT=${DEMO_START_ZEITLIMIT:-120}
 NAMEN="app.example.com login.example.com"
 MARKE="# devcafe-demo"
 EINTRAG="127.0.0.1 $NAMEN $MARKE"
@@ -62,9 +69,11 @@ aufruf() {
   cat <<'ENDE'
 Aufruf: demo/demo.sh <befehl>
   setup [--neu]  Zertifikat und Geheimnisse für diesen Rechner erzeugen; --neu ersetzt vorhandene
-  start          Voraussetzungen prüfen (die Dienste folgen mit T-021)
-  stop           Dienste anhalten
-  remove         Zertifikat und Geheimnisse löschen und den Rückbau erklären
+  start [--ohne-rechnerpruefung]
+                 Voraussetzungen prüfen, Keycloak und HTTPS-Eingang starten und auf Bereitschaft warten.
+                 Die Option lässt nur die Prüfung von Hosts-Eintrag und Vertrauen aus (für automatische Tests).
+  stop           Dienste anhalten und Container entfernen
+  remove         Container, Netze, Images, Zertifikat und Geheimnisse löschen und den Rückbau erklären
 ENDE
 }
 
@@ -107,10 +116,14 @@ pruefe_docker() {
   DOCKER_DA=ja
 }
 
+COMPOSE_DA=nein
 pruefe_compose() {
   command -v docker >/dev/null 2>&1 || return 0
-  docker compose version >/dev/null 2>&1 ||
+  if docker compose version >/dev/null 2>&1; then
+    COMPOSE_DA=ja
+  else
     ursache "Docker Compose fehlt." "Das Compose-Plugin installieren: https://docs.docker.com/compose/install/"
+  fi
 }
 
 image_da() { docker image inspect "$IMAGE" >/dev/null 2>&1; }
@@ -126,6 +139,22 @@ ermittle_benutzer() {
 eingeschraenkt() {
   docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
     --user "$BENUTZER" "$@"
+}
+
+# Compose immer mit denselben Werten aufrufen. Die Dienste laufen als Benutzer, dem die Dateien gehören.
+dc() {
+  DEMO_MATERIAL="$MATERIAL" DEMO_UID="${BENUTZER%:*}" DEMO_GID="${BENUTZER#*:}" DEMO_ACCESS_TOKEN_SEKUNDEN="$SEKUNDEN" \
+    docker compose -p "$PROJEKT" -f "$DEMO_DIR/compose.yaml" "$@"
+}
+container_von() { # Dienst: Container dieses Projekts, auch angehaltene
+  docker ps -aq --filter "label=com.docker.compose.project=$PROJEKT" --filter "label=com.docker.compose.service=$1"
+}
+zustand() { # Dienst: healthy, starting, unhealthy, exited, created oder fehlt
+  local id
+  id=$(container_von "$1")
+  [ -n "$id" ] || { echo fehlt; return; }
+  docker inspect -f '{{if and .State.Running .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null ||
+    echo fehlt
 }
 
 # ---------- Hosts-Datei ----------
@@ -207,6 +236,36 @@ pruefe_port() {
         "Meldung oben beheben; unter Windows prüfen, ob der Port reserviert ist: netsh interface ipv4 show excludedportrange protocol=tcp"
       ;;
   esac
+}
+
+# Läuft unser eigener Eingang schon auf diesem Port? Dann ist der Port nicht fremd belegt.
+eigener_eingang() {
+  [ "$DOCKER_DA" = ja ] && [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJEKT" \
+    --filter label=com.docker.compose.service=eingang --filter "publish=$PORT")" ]
+}
+
+# ---------- Einstellungen und Images ----------
+pruefe_einstellungen() {
+  local gueltig=ja
+  case "$SEKUNDEN" in
+    "" | *[!0-9]* | 0* | ?????*) gueltig=nein ;;
+    *) [ "$SEKUNDEN" -ge 15 ] && [ "$SEKUNDEN" -le 3600 ] || gueltig=nein ;;
+  esac
+  [ "$gueltig" = ja ] ||
+    ursache "DEMO_ACCESS_TOKEN_SEKUNDEN ist keine ganze Zahl von 15 bis 3600." "Die Variable anpassen oder weglassen (Standard 60)."
+  case "$ZEITLIMIT" in
+    "" | *[!0-9]* | 0* | ?????*) ursache "DEMO_START_ZEITLIMIT ist keine Zahl von Sekunden." "Die Variable weglassen (Standard 120)." ;;
+  esac
+}
+
+# start lädt und baut nichts (REQ-050): Alles muss aus der Vorbereitung vorhanden sein.
+pruefe_images() {
+  local image
+  [ "$DOCKER_DA" = ja ] && [ "$COMPOSE_DA" = ja ] || return 0
+  for image in $IMAGES_DIENSTE; do
+    docker image inspect "$image" >/dev/null 2>&1 ||
+      ursache "Das Image $image fehlt." "demo/demo.sh setup (mit Internetverbindung; behält vorhandenes Material)"
+  done
 }
 
 # ---------- Zertifikat und Geheimnisse ----------
@@ -423,6 +482,16 @@ baue_image() {
   fi
 }
 
+baue_dienste() {
+  local ausgabe
+  if ! ausgabe=$(dc build 2>&1); then
+    printf '%s\n' "$ausgabe" | tail -n 20 >&2
+    ursache "Die Images für Keycloak und den Eingang ließen sich nicht bauen." \
+      "Meldung oben prüfen. Beim ersten Mal braucht setup eine Internetverbindung."
+    exit 1
+  fi
+}
+
 befehl_setup() {
   local neu=nein alter_name="" rest
   case "$#:${1:-}" in
@@ -431,11 +500,15 @@ befehl_setup() {
     *) aufruf >&2; exit 2 ;;
   esac
   pruefe_docker
+  pruefe_compose
   [ "$ANZAHL" -eq 0 ] || exit 1
   ermittle_benutzer
   [ "$(id -u)" -eq 0 ] && echo "Hinweis: Als root ausgeführt. Die Dateien gehören dann root; besser als normaler Benutzer." >&2
   echo "Baue das Image für die Zertifikate ..."
   baue_image
+  # Jetzt, mit Netzwerk: start lädt und baut nichts nach.
+  echo "Baue die Images für Keycloak und den Eingang (beim ersten Mal einige Minuten) ..."
+  baue_dienste
 
   # Reste eines hart abgebrochenen Laufs, dessen Prozess nicht mehr lebt.
   for rest in "$LOKAL"/.neu.* "$LOKAL"/.alt.*; do
@@ -522,14 +595,114 @@ zeige_anleitung() {
 }
 
 # ---------- start, stop, remove ----------
+# Logauszüge ohne Geheimnisse, Codes und Tokens.
+schwaerze() {
+  local zeile eins="" zwei=""
+  [ -r "$MATERIAL/client-secret" ] && eins=$(<"$MATERIAL/client-secret")
+  [ -r "$MATERIAL/admin-passwort" ] && zwei=$(<"$MATERIAL/admin-passwort")
+  while IFS= read -r zeile; do
+    [ -n "$eins" ] && zeile=${zeile//"$eins"/***}
+    [ -n "$zwei" ] && zeile=${zeile//"$zwei"/***}
+    printf '%s\n' "$zeile"
+  done | sed -E 's/((password|passwort|secret|token|code|session_code|id_token_hint)=)[^&" ]+/\1***/g; s/eyJ[A-Za-z0-9._-]+/***/g'
+}
+
+START_PID=""
+START_PROTOKOLL=""
+brich_start_ab() {
+  [ -n "$START_PID" ] && kill "$START_PID" 2>/dev/null
+  echo "Abgebrochen; entferne die gestarteten Container ..." >&2
+  dc down --remove-orphans >/dev/null 2>&1
+  rm -f "$START_PROTOKOLL"
+  exit 130
+}
+
+melde_start_fehler() { # abgelaufen=ja|nein
+  local dienst stand genannt=nein
+  if [ "$1" = ja ]; then
+    echo "URSACHE: Nach $ZEITLIMIT s nicht bereit." >&2
+  else
+    echo "URSACHE: Die Dienste ließen sich nicht starten." >&2
+  fi
+  # Der Eingang wartet auf Keycloak: Zuerst den Dienst nennen, an dem es hängt.
+  for dienst in keycloak eingang; do
+    stand=$(zustand "$dienst")
+    [ "$stand" = healthy ] && continue
+    echo "Dienst $dienst ist nicht bereit (Zustand: $stand)." >&2
+    echo "Logauszug (Dienst $dienst):" >&2
+    dc logs --no-color --no-log-prefix --tail 20 "$dienst" 2>&1 | schwaerze | sed 's/^/    /' >&2
+    genannt=ja
+    break
+  done
+  if [ "$genannt" = nein ] || [ "$1" = nein ]; then
+    echo "Meldung von Docker Compose:" >&2
+    tail -n 8 "$START_PROTOKOLL" | schwaerze | sed 's/^/    /' >&2
+  fi
+  echo "  ABHILFE: Meldung oben beheben und demo/demo.sh start erneut ausführen." >&2
+}
+
+starte_dienste() {
+  local beginn=$SECONDS gemeldet=0 dauer abgelaufen=nein status=0
+  START_PROTOKOLL=$(mktemp "${TMPDIR:-/tmp}/devcafe-start.XXXXXX") || exit 1
+  trap brich_start_ab INT TERM HUP
+  echo "Starte Keycloak und den HTTPS-Eingang (höchstens $ZEITLIMIT s) ..."
+  dc up -d --pull never --no-build --remove-orphans --wait --wait-timeout "$ZEITLIMIT" >"$START_PROTOKOLL" 2>&1 &
+  START_PID=$!
+  while kill -0 "$START_PID" 2>/dev/null; do
+    sleep 1
+    dauer=$((SECONDS - beginn))
+    # --wait-timeout gilt nicht für das Warten auf abhängige Dienste, deshalb zusätzlich eine eigene Grenze.
+    if [ "$dauer" -ge "$ZEITLIMIT" ]; then
+      abgelaufen=ja
+      kill "$START_PID" 2>/dev/null
+      break
+    fi
+    if [ $((dauer - gemeldet)) -ge 5 ]; then
+      gemeldet=$dauer
+      echo "  ... $dauer s: keycloak $(zustand keycloak), eingang $(zustand eingang)"
+    fi
+  done
+  wait "$START_PID" || status=$?
+  START_PID=""
+  if [ "$abgelaufen" = ja ] || [ "$status" -ne 0 ]; then
+    melde_start_fehler "$abgelaufen"
+    dc down --remove-orphans >/dev/null 2>&1
+    rm -f "$START_PROTOKOLL"
+    exit 1
+  fi
+  trap - INT TERM HUP
+  rm -f "$START_PROTOKOLL"
+  echo "Bereit nach $((SECONDS - beginn)) s."
+  zeige_bereit
+}
+
+zeige_bereit() {
+  echo "  Identity Server: https://login.example.com/realms/devcafe (Benutzer siehe demo/keycloak/README.md)"
+  echo "  https://app.example.com antwortet noch mit \"nichts vorhanden\": BFF und Bestell-API folgen mit T-022."
+  echo "  Beenden mit: demo/demo.sh stop"
+}
+
 befehl_start() {
+  local rechner=ja laeuft=""
+  case "$#:${1:-}" in
+    0:) ;;
+    1:--ohne-rechnerpruefung) rechner=nein ;;
+    *) aufruf >&2; exit 2 ;;
+  esac
   pruefe_docker
   pruefe_compose
   [ "$DOCKER_DA" = ja ] && ermittle_benutzer
-  pruefe_hosts
-  pruefe_port
+  pruefe_einstellungen
+  if [ "$rechner" = ja ]; then
+    pruefe_hosts
+  else
+    echo "WARNUNG: --ohne-rechnerpruefung: Hosts-Eintrag und Vertrauen in das Zertifikat werden NICHT geprüft." >&2
+    echo "WARNUNG: Ein Browser auf diesem Rechner erreicht die Demo so womöglich nicht. Nur für automatische Tests." >&2
+  fi
+  eigener_eingang || pruefe_port
   pruefe_material
-  pruefe_vertrauen
+  pruefe_images
+  [ "$rechner" = ja ] && pruefe_vertrauen
   if [ "$ANZAHL" -gt 0 ]; then
     echo "Start abgebrochen: $ANZAHL Voraussetzung(en) fehlen." >&2
     exit 1
@@ -539,15 +712,65 @@ befehl_start() {
     exit 1
   fi
   echo "Alle Voraussetzungen sind erfüllt."
-  [ "$PLATTFORM" = linux ] && echo "Hinweis: Chrome und Firefox nutzen eigene Speicher, die nicht geprüft werden (siehe demo/demo.sh setup)."
-  # Ab T-021 werden hier die Dienste gestartet. Im Testmodus darf das nie geschehen: Er ersetzt Prüfquellen.
-  [ "$TESTMODUS" = ja ] && echo "Testmodus: Es würden auch später keine Dienste gestartet." >&2
-  echo "Die Dienste folgen mit T-021. Es wurde noch nichts gestartet." >&2
-  exit 3
+  [ "$rechner" = ja ] && [ "$PLATTFORM" = linux ] &&
+    echo "Hinweis: Chrome und Firefox nutzen eigene Speicher, die nicht geprüft werden (siehe demo/demo.sh setup)."
+  # Der Testmodus ersetzt Prüfquellen: Er darf nie Dienste starten.
+  if [ "$TESTMODUS" = ja ]; then
+    echo "Testmodus: Es werden keine Dienste gestartet." >&2
+    exit 3
+  fi
+
+  if [ "$(zustand keycloak)" = healthy ] && [ "$(zustand eingang)" = healthy ]; then
+    laeuft=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(container_von keycloak)" |
+      sed -n 's/^DEMO_ACCESS_TOKEN_SEKUNDEN=//p')
+    if [ "$laeuft" != "$SEKUNDEN" ]; then
+      ursache "Die Demo läuft bereits mit einer Laufzeit von $laeuft s statt $SEKUNDEN s." \
+        "demo/demo.sh stop, danach erneut starten."
+      exit 1
+    fi
+    echo "Die Demo läuft bereits und ist bereit. Neu starten (Ausgangszustand): demo/demo.sh stop, dann start."
+    zeige_bereit
+    return 0
+  fi
+  # Reste eines früheren Laufs entfernen, damit der Ausgangszustand sicher ist.
+  if [ -n "$(container_von keycloak)$(container_von eingang)" ]; then
+    dc down --remove-orphans >/dev/null 2>&1
+  fi
+  starte_dienste
 }
 
 befehl_stop() {
-  echo "Es gibt noch keine Dienste (sie folgen mit T-021), deshalb ist nichts anzuhalten."
+  if [ "$TESTMODUS" = ja ]; then
+    echo "Testmodus: Es werden keine Dienste angehalten."
+    return 0
+  fi
+  pruefe_docker
+  pruefe_compose
+  [ "$ANZAHL" -eq 0 ] || exit 1
+  if ! dc down --remove-orphans; then
+    ursache "Die Dienste ließen sich nicht anhalten." "Meldung oben beheben und erneut versuchen."
+    exit 1
+  fi
+  echo "Angehalten. Der nächste Start beginnt wieder im Ausgangszustand."
+}
+
+# Container, Netze und die selbst gebauten Images der Demo entfernen.
+entferne_docker() {
+  local image
+  if [ "$TESTMODUS" = ja ]; then
+    echo "  Testmodus: Container und Images bleiben unberührt."
+    return 0
+  fi
+  if ! docker version >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+    echo "  Docker ist nicht erreichbar. Später selbst entfernen: docker compose -p $PROJEKT down; docker image rm $IMAGE $IMAGES_DIENSTE"
+    return 0
+  fi
+  dc down --remove-orphans || { echo "Container ließen sich nicht entfernen." >&2; exit 1; }
+  for image in $IMAGES_DIENSTE $IMAGE; do
+    docker image inspect "$image" >/dev/null 2>&1 || continue
+    docker image rm "$image" >/dev/null || { echo "Image $image ließ sich nicht entfernen." >&2; exit 1; }
+    echo "  Image entfernt: $image"
+  done
 }
 
 befehl_remove() {
@@ -556,10 +779,11 @@ befehl_remove() {
     echo "Nichts zu löschen: $LOKAL gibt es nicht."
   fi
   [ -r "$MATERIAL/ca-name" ] && name=$(cat "$MATERIAL/ca-name")
+  echo "Container, Netze und Images der Demo:"
+  entferne_docker
   echo "Rückbau von Hand; demo.sh ändert weder Hosts-Datei noch Zertifikatsspeicher:"
   zeige_rueckbau_hosts
   zeige_rueckbau_vertrauen "${name:-DevCafe Demo CA ...}"
-  echo "  Image entfernen: docker image rm $IMAGE"
   [ -d "$LOKAL" ] || return 0
   echo
   echo "Ich lösche aus $LOKAL:"
@@ -580,7 +804,7 @@ befehl=${1:-}
 [ $# -gt 0 ] && shift
 case "$befehl" in
   setup) befehl_setup "$@" ;;
-  start) [ $# -eq 0 ] || { aufruf >&2; exit 2; }; befehl_start ;;
+  start) befehl_start "$@" ;;
   stop) [ $# -eq 0 ] || { aufruf >&2; exit 2; }; befehl_stop ;;
   remove) [ $# -eq 0 ] || { aufruf >&2; exit 2; }; befehl_remove ;;
   -h | --help | help) aufruf ;;

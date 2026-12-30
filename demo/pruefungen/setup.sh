@@ -149,9 +149,9 @@ voraussetzungen() {
   local aus code bin f
   aus=$(demo -- start)
   code=$?
-  gleich "REQ-051: alles erfüllt: eigener Status, weil die Dienste erst mit T-021 folgen" "$code" 3
+  gleich "REQ-051: alles erfüllt: eigener Status, weil der Testmodus nichts startet" "$code" 3
   gleich "REQ-051: alles erfüllt: keine Ursache" "$(ursachen "$aus")" 0
-  enthaelt "REQ-051: alles erfüllt: kein vorgetäuschter Erfolg" "$aus" "T-021"
+  enthaelt "REQ-051: alles erfüllt: kein vorgetäuschter Erfolg" "$aus" "keine Dienste gestartet"
   enthaelt "REQ-051: Testmodus wird laut angekündigt" "$aus" "TESTMODUS"
 
   # Ohne DEMO_TESTMODUS wirken die Ersatzwerte nicht: Sie taugen nicht, um Prüfungen still zu umgehen.
