@@ -30,6 +30,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -453,6 +454,40 @@ class TestIdentityServerTest {
     assertThat(erneuere(token).status).isEqualTo(400);
     var id = SignedJWT.parse(angemeldet().text("id_token")).getJWTClaimsSet();
     assertThat(id.getSubject()).isEqualTo("anna");
+  }
+
+  @Test
+  @DisplayName("REQ-039: zurücksetzen wartet auf laufende Anfragen, damit keine Reste im nächsten Test landen")
+  void zuruecksetzenWartetAufLaufendeAnfragen() throws Exception {
+    var vorDemEintrag = new CountDownLatch(1);
+    var weiter = new CountDownLatch(1);
+    var halt = server.halteAn(Endpunkt.TOKEN);
+    server.vorDemProtokollieren = () -> {
+      vorDemEintrag.countDown();
+      try {
+        weiter.await(10, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    };
+    var angehalten = client.sendAsync(anfrage(server.tokenAdresse(), refreshFormular(zufall()), basic(), GEDULD),
+        BodyHandlers.ofString());
+    assertThat(halt.warteAufAnfragen(1, GEDULD)).isTrue();
+
+    var ruecksetzer = new Thread(server::zuruecksetzen);
+    ruecksetzer.start();
+    assertThat(vorDemEintrag.await(10, TimeUnit.SECONDS)).isTrue();
+    // Weiter erst, wenn das Zurücksetzen wartet (oder, falls es nicht wartet, schon fertig ist).
+    while (ruecksetzer.getState() != Thread.State.WAITING && ruecksetzer.getState() != Thread.State.TERMINATED) {
+      Thread.onSpinWait();
+    }
+    weiter.countDown();
+    ruecksetzer.join(GEDULD);
+    angehalten.handle((antwort, fehler) -> antwort).get(10, TimeUnit.SECONDS);
+    server.vorDemProtokollieren = () -> {};
+
+    assertThat(server.protokoll()).isEmpty();
+    assertThat(server.refreshAufrufe()).isZero();
   }
 
   @Test

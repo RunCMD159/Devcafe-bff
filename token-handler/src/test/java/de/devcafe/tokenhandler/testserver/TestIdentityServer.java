@@ -32,6 +32,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
  * <strong>Nur für Tests.</strong> Kleiner Identity Server über HTTPS mit steuerbaren Fehlern, als Ersatz für Keycloak in
@@ -73,6 +75,12 @@ public final class TestIdentityServer implements AutoCloseable {
   private final AtomicInteger refreshAufrufe = new AtomicInteger();
   private final List<Aufruf> protokoll = new CopyOnWriteArrayList<>();
   private final List<Thread> threads = new CopyOnWriteArrayList<>();
+
+  /** Nur für den Test des Zurücksetzens: läuft in der Anfrage direkt vor dem Eintrag ins Protokoll. */
+  volatile Runnable vorDemProtokollieren = () -> {};
+
+  /** Anfragen halten die Lesesperre, das Zurücksetzen die Schreibsperre: Es wartet so auf alle laufenden. */
+  private final ReadWriteLock laufend = new ReentrantReadWriteLock();
 
   private HttpsServer server;
   private ExecutorService ausfuehrer;
@@ -227,16 +235,24 @@ public final class TestIdentityServer implements AutoCloseable {
    * Für die Zeit zwischen zwei Tests: Störungen, Zähler, Codes, Tokens und Einstellungen wie nach dem Start; ein
    * gestoppter Server läuft wieder. Port, Schlüssel, Zertifikat, Client-Geheimnis und erlaubte Rückgabeadressen bleiben,
    * weil die Anwendung im Test mit ihnen gestartet wurde.
+   *
+   * <p>Wartet auf laufende Anfragen, damit sie weder Protokoll noch Zähler oder Tokens des nächsten Tests verändern.
    */
   public synchronized void zuruecksetzen() {
+    // Erst freigeben, dann warten: Angehaltene Anfragen endeten sonst nie.
     for (var endpunkt : Endpunkt.values()) {
       entstoere(endpunkt);
-      aufrufe.get(endpunkt).set(0);
     }
-    codeEinloesungen.set(0);
-    refreshAufrufe.set(0);
-    protokoll.clear();
-    ausgabe.zuruecksetzen();
+    laufend.writeLock().lock();
+    try {
+      aufrufe.values().forEach(zaehler -> zaehler.set(0));
+      codeEinloesungen.set(0);
+      refreshAufrufe.set(0);
+      protokoll.clear();
+      ausgabe.zuruecksetzen();
+    } finally {
+      laufend.writeLock().unlock();
+    }
     if (server == null) {
       starteWieder();
     }
@@ -378,6 +394,15 @@ public final class TestIdentityServer implements AutoCloseable {
   }
 
   private void bearbeite(HttpExchange x) throws IOException {
+    laufend.readLock().lock();
+    try {
+      verarbeite(x);
+    } finally {
+      laufend.readLock().unlock();
+    }
+  }
+
+  private void verarbeite(HttpExchange x) throws IOException {
     // Ohne Antwort geschlossen heißt für den Client: Verbindungsabbruch.
     try (x) {
       var endpunkt = endpunkt(x.getRequestURI().getPath());
@@ -409,6 +434,7 @@ public final class TestIdentityServer implements AutoCloseable {
       if (halt == null || halt.halte()) {
         antwort = antworte(anfrage);
       }
+      vorDemProtokollieren.run();
       protokoll.add(new Aufruf(endpunkt, grantTyp, nachweis, nummer, antwort == null ? 0 : antwort.status(),
           antwort == null ? null : antwort.fehler()));
       if (antwort != null) {

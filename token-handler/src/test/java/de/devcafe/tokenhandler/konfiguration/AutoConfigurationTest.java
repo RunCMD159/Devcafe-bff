@@ -301,7 +301,7 @@ class AutoConfigurationTest {
           var kennung = sitzungen.anlegen(client(), "id", "Name");
           jetzt[0] = jetzt[0].plusSeconds(30 * 60);
           assertThat(sitzungen.lesen(kennung)).isEmpty();
-          assertThat(eigene.zugriffe).containsExactly("anlegen", "lesen", "loeschen");
+          assertThat(eigene.zugriffe).containsExactly("anlegen", "lesen", "aendern", "loeschen");
         });
   }
 }
