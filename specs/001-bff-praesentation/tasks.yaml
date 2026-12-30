@@ -187,7 +187,7 @@ tasks:
     depends_on: [T-008, T-010, T-012]
     owns: ["docs/praesentation/07-live-demo.md"]
     model_hint: sonnet
-    status: doing
+    status: done
     notes: >-
       Je Schritt Aktion, erwartetes Ergebnis und Aussage. Ein Schritt zeigt, dass JavaScript keine Tokens lesen kann.
       Richtwert 10 Minuten. Bilder folgen in T-017.
