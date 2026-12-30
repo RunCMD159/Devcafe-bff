@@ -122,7 +122,7 @@ tasks:
     depends_on: [T-006]
     owns: ["docs/praesentation/02-token-handler.md", "docs/praesentation/03-backend-for-frontend.md"]
     model_hint: sonnet
-    status: doing
+    status: done
     notes: >-
       Zusammen in einer Aufgabe, damit die Abgrenzung stimmig bleibt. Diagramm: Token Handler als Baustein des BFF.
       Hinweis auf das Curity-Muster. Verbleibendes Risiko durch Schadcode im Browser nennen. Richtwert je 5 Minuten.
