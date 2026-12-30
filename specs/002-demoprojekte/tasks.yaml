@@ -105,7 +105,7 @@ tasks:
     depends_on: [T-022]
     owns: ["demo/README.md", "demo/pruefungen/**", "specs/002-demoprojekte/abnahme.md"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "demo/pruefungen/messung.sh"
     notes: >-
       Startzeit und Speicher auf dem Entwicklungsrechner messen und eintragen. Anleitung für Einrichtung und Rückbau je Plattform,
