@@ -42,6 +42,7 @@ final class Ausgabestelle {
   private boolean rotation;
   private String benutzer;
   private String anzeigename;
+  private String ausstellerImIdToken;
   private int nummer;
 
   Ausgabestelle(Clock uhr) {
@@ -107,6 +108,7 @@ final class Ausgabestelle {
     rotation = true;
     benutzer = "anna";
     anzeigename = "Anna Beispiel";
+    ausstellerImIdToken = null;
     nummer = 0;
   }
 
@@ -116,6 +118,10 @@ final class Ausgabestelle {
 
   synchronized void setzeAccessTokenLaufzeit(Duration laufzeit) {
     accessLaufzeit = laufzeit;
+  }
+
+  synchronized void setzeAusstellerImIdToken(String aussteller) {
+    ausstellerImIdToken = aussteller;
   }
 
   synchronized void setzeRotation(boolean ein) {
@@ -206,7 +212,7 @@ final class Ausgabestelle {
     antwort.put("scope", "openid profile");
     var access = ansprueche(anmeldung, issuer, "bestell-api").claim("azp", clientId).claim("scope", "openid profile");
     antwort.put("access_token", signiere(access.build()));
-    var id = ansprueche(anmeldung, issuer, clientId)
+    var id = ansprueche(anmeldung, ausstellerImIdToken != null ? ausstellerImIdToken : issuer, clientId)
         .claim("azp", clientId)
         .claim("auth_time", Date.from(anmeldung.zeitpunkt))
         .claim("name", anmeldung.anzeigename)

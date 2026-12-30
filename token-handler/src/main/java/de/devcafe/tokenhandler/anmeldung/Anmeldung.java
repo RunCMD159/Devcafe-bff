@@ -6,13 +6,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
-import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
 import org.springframework.security.oauth2.client.oidc.authentication.OidcAuthorizationCodeAuthenticationProvider;
 import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenDecoderFactory;
 import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenValidator;
@@ -24,7 +22,6 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.converter.ClaimTypeConverter;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
-import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
@@ -34,7 +31,6 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -86,7 +82,7 @@ public class Anmeldung {
               .tokenEndpoint(t -> t.accessTokenResponseClient(tokenAbruf()))
               // Ausdrücklich, damit keine Bean der Anwendung den Benutzer anders bestimmt.
               .userInfoEndpoint(u -> u.oidcUserService(new OidcUserService()))
-              .successHandler(new LoginErfolg(sitzungen, tokens))
+              .successHandler(new LoginErfolg(sitzungen, tokens, fehler))
               .failureHandler(fehler);
           // Spring nimmt den Decoder nur aus einer Bean; die würde auch fremde Logins der Anwendung betreffen.
           o.addObjectPostProcessor(mitDecoder(idTokenPruefung()));
@@ -117,13 +113,7 @@ public class Anmeldung {
 
   private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokenAbruf() {
     var abruf = new RestClientAuthorizationCodeTokenResponseClient();
-    abruf.setRestClient(RestClient.builder()
-        .requestFactory(verbindung.anfragen())
-        .configureMessageConverters(c -> c
-            .addCustomConverter(new FormHttpMessageConverter())
-            .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
-        .defaultStatusHandler(new OAuth2ErrorResponseErrorHandler())
-        .build());
+    abruf.setRestClient(verbindung.tokenAbruf());
     return abruf;
   }
 

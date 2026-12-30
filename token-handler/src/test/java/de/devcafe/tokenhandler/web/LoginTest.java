@@ -1,7 +1,13 @@
 package de.devcafe.tokenhandler.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 
+import de.devcafe.tokenhandler.SitzungsAblage;
+import de.devcafe.tokenhandler.testserver.Aufruf;
 import de.devcafe.tokenhandler.testserver.Endpunkt;
 import de.devcafe.tokenhandler.testserver.Stoerung;
 import de.devcafe.tokenhandler.testserver.TestIdentityServer;
@@ -15,6 +21,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import javax.net.ssl.SSLContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +29,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +43,7 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** Login und Callback über echtes HTTP, mit dem Test-Identity-Server per HTTPS. */
 @SpringBootTest(classes = Testanwendung.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -64,6 +73,10 @@ class LoginTest extends HttpTest {
 
   @Autowired
   ApplicationContext kontext;
+
+  /** Die echte Ablage, deren Aufrufe sich im Einzelfall scheitern lassen. */
+  @MockitoSpyBean
+  SitzungsAblage gestoerteAblage;
 
   /** Alles, was die Anwendung an den Browser gesendet hat. */
   private final List<String> gesendet = new ArrayList<>();
@@ -371,6 +384,119 @@ class LoginTest extends HttpTest {
     IDP.stoere(Endpunkt.valueOf(endpunkt), Stoerung.verbindungsabbruch());
 
     abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 503);
+  }
+
+  // --- Störungen (REQ-027, REQ-041) ---------------------------------------------------------------------------------
+
+  private static Stoerung stoerung(String art) {
+    return switch (art) {
+      case "500" -> Stoerung.serverfehler(500);
+      case "503" -> Stoerung.serverfehler(503);
+      case "abbruch" -> Stoerung.abbruchNachKopf();
+      default -> Stoerung.troepfeln();
+    };
+  }
+
+  @ParameterizedTest
+  @CsvSource({"TOKEN,500", "TOKEN,503", "TOKEN,abbruch", "TOKEN,troepfeln", "SCHLUESSEL,500", "SCHLUESSEL,abbruch"})
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+  @DisplayName("REQ-041: 5xx, Abbruch oder Hängen mitten in der Antwort ergeben beim Callback 503 ohne Session")
+  void halbeAntwort(String endpunkt, String art) throws Exception {
+    var beginn = beginne();
+    var ziel = IDP.anmelden(beginn.ziel());
+    IDP.stoere(Endpunkt.valueOf(endpunkt), stoerung(art));
+    var start = System.nanoTime();
+
+    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 503);
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"TOKEN", "SCHLUESSEL"})
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+  @DisplayName("REQ-027: Weiterleitungen des Identity Servers wird nicht gefolgt, es entsteht keine Session")
+  void keineWeiterleitung(String endpunkt) throws Exception {
+    var beginn = beginne();
+    var ziel = IDP.anmelden(beginn.ziel());
+    IDP.stoere(Endpunkt.valueOf(endpunkt), Stoerung.weiterleitung(IDP.abmeldeAdresse()));
+
+    var antwort = rueckkehr(ziel, beginn.cookie(), null);
+
+    assertThat(antwort.statusCode()).isIn(400, 503);
+    assertThat(antwort.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("__Host-session"));
+    assertThat(IDP.aufrufe(Endpunkt.ABMELDUNG)).isZero();
+  }
+
+  @Test
+  @DisplayName("REQ-027: Ein ID Token eines anderen Ausstellers ergibt 400 ohne Session")
+  void fremderAussteller() throws Exception {
+    var beginn = beginne();
+    var ziel = IDP.anmelden(beginn.ziel());
+    IDP.setzeAusstellerImIdToken("https://fremd.example.org/realms/devcafe");
+
+    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 400);
+    assertThat(IDP.codeEinloesungen()).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"client_secret_post,FORMULAR", "'client_secret_post client_secret_basic',BASIC", "-,BASIC"})
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+  @DisplayName("REQ-026: Der Client weist sich so aus, wie der Server es anbietet, bevorzugt mit Basic")
+  void nachweisverfahren(String angebot, Aufruf.ClientNachweis erwartet) throws Exception {
+    IDP.setzeNachweisverfahren(angebot.equals("-") ? null : List.of(angebot.split(" ")));
+    var beginn = beginne();
+
+    var antwort = rueckkehr(IDP.anmelden(beginn.ziel()), beginn.cookie(), null);
+
+    assertThat(antwort.statusCode()).isEqualTo(303);
+    assertThat(IDP.protokoll()).filteredOn(a -> a.endpunkt() == Endpunkt.TOKEN).extracting(Aufruf::nachweis)
+        .containsExactly(erwartet);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"none", "private_key_jwt", "client_secret_jwt"})
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+  @DisplayName("REQ-026: Bietet der Server weder Basic noch Post an, beginnt kein Login")
+  void unbekanntesVerfahren(String angebot) throws Exception {
+    IDP.setzeNachweisverfahren(List.of(angebot));
+
+    var antwort = sende("GET", "/bff/login", null);
+
+    abgebrochen(antwort, 503);
+    assertThat(antwort.headers().allValues("Set-Cookie")).isEmpty();
+  }
+
+  // --- Gestörte Ablage (REQ-026) ------------------------------------------------------------------------------------
+
+  @ParameterizedTest
+  @ValueSource(strings = {"anlegen", "loeschen"})
+  @DisplayName("REQ-026: Scheitert die Ablage beim Callback, folgt 503, ein Log-Eintrag und keine neue Session")
+  void gestoerteAblage(String schritt, CapturedOutput log) throws Exception {
+    var alt = anmelden();
+    var beginn = beginne();
+    var ziel = IDP.anmelden(beginn.ziel());
+    var neue = new CopyOnWriteArrayList<String>();
+    doAnswer(aufruf -> {
+      neue.add(aufruf.getArgument(0));
+      aufruf.callRealMethod();
+      if (schritt.equals("anlegen")) {
+        // Der Eintrag ist schon gespeichert, und die Meldung nennt die Kennung.
+        throw new IllegalStateException("Fehler bei " + aufruf.getArgument(0));
+      }
+      return null;
+    }).when(gestoerteAblage).anlegen(anyString(), any());
+    if (schritt.equals("loeschen")) {
+      doThrow(new IllegalStateException("Fehler bei " + alt)).when(gestoerteAblage).loeschen(alt);
+    }
+    var vorher = log.getAll().length();
+
+    abgebrochen(rueckkehr(ziel, beginn.cookie(), alt), 503);
+
+    assertThat(neue).hasSize(1);
+    assertThat(ablage.lesen(neue.get(0)).isEmpty()).isTrue();
+    var eintraege = log.getAll().substring(vorher);
+    assertThat(eintraege.lines().filter(z -> z.contains(" WARN ") || z.contains(" ERROR ")).count()).isEqualTo(1);
+    assertThat(eintraege.contains(neue.get(0)) || eintraege.contains(alt)).isFalse();
   }
 
   // --- Protokoll (NFR-016) ------------------------------------------------------------------------------------------

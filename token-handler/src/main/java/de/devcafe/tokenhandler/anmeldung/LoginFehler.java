@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 /**
@@ -43,10 +44,11 @@ class LoginFehler implements AuthenticationFailureHandler {
     Antworten.problem(antwort, status);
   }
 
-  // T-031 ergänzt hier die Antworten mit 5xx: Bisher zählt nur, dass gar keine Antwort kam.
+  // Keine Antwort, eine abgebrochene oder unvollständige (IOException) oder ein 5xx: eine Störung, kein ungültiger Login.
   private static boolean nichtErreichbar(Throwable fehler) {
     for (var ursache = fehler; ursache != null; ursache = ursache.getCause()) {
-      if (ursache instanceof ResourceAccessException) {
+      if (ursache instanceof IOException || ursache instanceof ResourceAccessException
+          || ursache instanceof HttpServerErrorException) {
         return true;
       }
     }

@@ -57,7 +57,8 @@ public record TokenHandlerEinstellungen(String issuer, String clientId, String c
 
   @Override
   public String logoutRedirectUri() {
-    return logoutRedirectUri != null ? logoutRedirectUri : URI.create(redirectUri).resolve("/").toString();
+    // Der Callback endet auf /bff/callback; eine Ebene höher liegt die Startseite, auch unter einem Kontextpfad.
+    return logoutRedirectUri != null ? logoutRedirectUri : URI.create(redirectUri).resolve("..").toString();
   }
 
   /**

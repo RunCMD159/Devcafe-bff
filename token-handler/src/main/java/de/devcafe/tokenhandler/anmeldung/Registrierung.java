@@ -71,12 +71,13 @@ public class Registrierung implements ClientRegistrationRepository {
       throw ungueltig();
     }
     pruefe(angaben, issuer);
+    var nachweis = clientNachweis(angaben);
     try {
       return ClientRegistrations.fromOidcConfiguration(angaben)
           .registrationId(KENNUNG)
           .clientId(clientId)
           .clientSecret(clientSecret)
-          .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+          .clientAuthenticationMethod(nachweis)
           .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
           // Genau die eingestellte Adresse, nie aus der Anfrage abgeleitet (REQ-025).
           .redirectUri(redirectUri)
@@ -103,6 +104,23 @@ public class Registrierung implements ClientRegistrationRepository {
             .allMatch(a -> https(a.getValue()))) {
       throw ungueltig();
     }
+  }
+
+  /**
+   * Der Client weist sich immer mit seinem Secret aus: bevorzugt mit Basic, sonst im Formular. Nie ohne Nachweis und mit
+   * keinem anderen Verfahren. Ohne Angabe gilt laut OpenID Connect Discovery Basic.
+   */
+  private static ClientAuthenticationMethod clientNachweis(Map<String, Object> angaben) {
+    var angebot = angaben.getOrDefault("token_endpoint_auth_methods_supported", List.of("client_secret_basic"));
+    if (angebot instanceof List<?> verfahren) {
+      for (var moeglich : List.of(ClientAuthenticationMethod.CLIENT_SECRET_BASIC,
+          ClientAuthenticationMethod.CLIENT_SECRET_POST)) {
+        if (verfahren.contains(moeglich.getValue())) {
+          return moeglich;
+        }
+      }
+    }
+    throw ungueltig();
   }
 
   private static boolean https(Object wert) {

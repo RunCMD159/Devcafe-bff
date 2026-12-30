@@ -60,6 +60,9 @@ public final class TestIdentityServer implements AutoCloseable {
   private static final String CLIENT_ID = "bestell-bff";
   private static final String DEMO_RUECKADRESSE = "https://app.example.com/bff/callback";
 
+  private static final List<String> VERFAHREN = List.of("client_secret_basic", "client_secret_post");
+
+  private volatile List<String> nachweisverfahren = VERFAHREN;
   private final String clientGeheimnis = zufall();
   private final Ausgabestelle ausgabe;
   private final TestZertifikat zertifikat = TestZertifikat.desTestlaufs();
@@ -207,13 +210,26 @@ public final class TestIdentityServer implements AutoCloseable {
     ausgabe.verwerfeRefreshTokens();
   }
 
+  /** Angebotene Verfahren zum Client-Nachweis; {@code null} lässt die Angabe in der Discovery weg. */
+  public void setzeNachweisverfahren(List<String> verfahren) {
+    nachweisverfahren = verfahren;
+  }
+
+  /** Folgende ID Tokens nennen diesen Aussteller statt des eigenen. */
+  public void setzeAusstellerImIdToken(String aussteller) {
+    ausgabe.setzeAusstellerImIdToken(aussteller);
+  }
+
   public void stoere(Endpunkt endpunkt, Stoerung stoerung) {
     stoerungen.put(endpunkt, stoerung);
   }
 
   /** Hebt Störung und Haltepunkt des Endpunkts auf; angehaltene Anfragen enden ohne Antwort. */
   public void entstoere(Endpunkt endpunkt) {
-    stoerungen.remove(endpunkt);
+    var stoerung = stoerungen.remove(endpunkt);
+    if (stoerung != null) {
+      stoerung.ende.countDown();
+    }
     var halt = haltepunkte.remove(endpunkt);
     if (halt != null) {
       halt.verwirf();
@@ -250,6 +266,7 @@ public final class TestIdentityServer implements AutoCloseable {
       refreshAufrufe.set(0);
       protokoll.clear();
       ausgabe.zuruecksetzen();
+      nachweisverfahren = VERFAHREN;
     } finally {
       laufend.writeLock().unlock();
     }
@@ -429,6 +446,13 @@ public final class TestIdentityServer implements AutoCloseable {
         codeEinloesungen.incrementAndGet();
       }
 
+      var nachKopf = stoerungen.get(endpunkt);
+      if (nachKopf != null && (nachKopf.art == Stoerung.Art.TROEPFELN || nachKopf.art == Stoerung.Art.ABBRUCH_NACH_KOPF)) {
+        protokoll.add(new Aufruf(endpunkt, grantTyp, nachweis, nummer, 200, null));
+        sendeUnvollstaendig(x, nachKopf);
+        return;
+      }
+
       Antwort antwort = null;
       var halt = haltepunkte.get(endpunkt);
       if (halt == null || halt.halte()) {
@@ -448,7 +472,9 @@ public final class TestIdentityServer implements AutoCloseable {
     var stoerung = stoerungen.get(anfrage.endpunkt());
     if (stoerung != null) {
       return switch (stoerung.art) {
-        case ABBRUCH -> null;
+        case ABBRUCH, ABBRUCH_NACH_KOPF, TROEPFELN -> null;
+        case ANTWORT -> Antwort.roh(stoerung.status, stoerung.inhalt, null);
+        case WEITERLEITUNG -> new Antwort(302, Map.of("Location", stoerung.inhalt), "", null);
         case SERVERFEHLER -> Antwort.leer(stoerung.status);
         case ABLEHNUNG -> anfrage.endpunkt() == Endpunkt.AUTORISIERUNG
             ? autorisiere(anfrage.parameter(), stoerung.fehlercode)
@@ -486,7 +512,9 @@ public final class TestIdentityServer implements AutoCloseable {
     werte.put("scopes_supported", List.of("openid", "profile"));
     werte.put("id_token_signing_alg_values_supported", List.of("RS256"));
     werte.put("code_challenge_methods_supported", List.of("S256"));
-    werte.put("token_endpoint_auth_methods_supported", List.of("client_secret_basic", "client_secret_post"));
+    if (nachweisverfahren != null) {
+      werte.put("token_endpoint_auth_methods_supported", nachweisverfahren);
+    }
     werte.put("revocation_endpoint_auth_methods_supported", List.of("client_secret_basic", "client_secret_post"));
     return Antwort.json(200, werte);
   }
@@ -593,6 +621,26 @@ public final class TestIdentityServer implements AutoCloseable {
       }
     }
     return null;
+  }
+
+  // Die angekündigte Länge wird nie erreicht.
+  private static void sendeUnvollstaendig(HttpExchange x, Stoerung stoerung) throws IOException {
+    x.getResponseHeaders().set("Content-Type", "application/json");
+    x.sendResponseHeaders(200, 10_000);
+    var aus = x.getResponseBody();
+    aus.write('{');
+    aus.flush();
+    if (stoerung.art == Stoerung.Art.TROEPFELN) {
+      try {
+        // Das Ende bleibt nach höchstens 20 Sekunden auch ohne Zurücksetzen erreicht.
+        for (var i = 0; i < 200 && !stoerung.ende.await(100, TimeUnit.MILLISECONDS); i++) {
+          aus.write(' ');
+          aus.flush();
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
   }
 
   private static void sende(HttpExchange x, Antwort antwort) throws IOException {

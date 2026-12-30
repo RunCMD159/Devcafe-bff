@@ -1,10 +1,19 @@
 package de.devcafe.tokenhandler.anmeldung;
 
+import java.io.IOException;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import javax.net.ssl.SSLContext;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.converter.FormHttpMessageConverter;
+import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
+import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.RestClient;
 
 /**
  * Die eine Stelle für alle Aufrufe der Library an den Identity Server: Angaben (Discovery), Tokens und Schlüssel.
@@ -31,5 +40,28 @@ public class IdentityServerVerbindung {
 
   public ClientHttpRequestFactory anfragen() {
     return anfragen;
+  }
+
+  /** Client für den Token-Endpunkt, beim Einlösen des Codes wie beim Refresh. */
+  RestClient tokenAbruf() {
+    return RestClient.builder()
+        .requestFactory(anfragen)
+        .configureMessageConverters(c -> c
+            .addCustomConverter(new FormHttpMessageConverter())
+            .addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
+        .defaultStatusHandler(new Fehlerstatus())
+        .build();
+  }
+
+  // Spring liest aus jeder Fehlerantwort nur einen OAuth-Fehler und verliert den Status. Ein 5xx bleibt hier erkennbar:
+  // Es ist eine Störung und sagt nichts über Code oder Refresh Token (REQ-041), auch wenn der Inhalt anderes behauptet.
+  private static final class Fehlerstatus extends OAuth2ErrorResponseErrorHandler {
+    @Override
+    public void handleError(URI adresse, HttpMethod methode, ClientHttpResponse antwort) throws IOException {
+      if (antwort.getStatusCode().is5xxServerError()) {
+        throw new HttpServerErrorException(antwort.getStatusCode());
+      }
+      super.handleError(adresse, methode, antwort);
+    }
   }
 }

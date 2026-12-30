@@ -33,7 +33,13 @@ public class Sitzungen {
   public String anlegen(OAuth2AuthorizedClient client, String idToken, String anzeigename) {
     var kennung = Kennungen.neu();
     var jetzt = uhr.instant();
-    ablage.anlegen(kennung, new Sitzung(client, idToken, anzeigename, jetzt, jetzt));
+    try {
+      ablage.anlegen(kennung, new Sitzung(client, idToken, anzeigename, jetzt, jetzt));
+    } catch (RuntimeException e) {
+      // Eine eigene Ablage kann gespeichert haben, bevor sie scheiterte: keine Session ohne Besitzer zurücklassen.
+      entfernen(kennung);
+      throw e;
+    }
     return kennung;
   }
 
@@ -90,6 +96,15 @@ public class Sitzungen {
   /** Beendet eine Session und liefert ihren letzten Stand, auch wenn sie abgelaufen war (für den Widerruf). */
   public Optional<Sitzung> loeschen(String kennung) {
     return kennung == null ? Optional.empty() : ablage.loeschen(kennung);
+  }
+
+  /** Löscht, so weit es geht: für das Aufräumen nach einem Fehler, der selbst gemeldet wird. */
+  public void entfernen(String kennung) {
+    try {
+      loeschen(kennung);
+    } catch (RuntimeException e) {
+      // Ohne Eintrag und Meldung: Der Aufrufer protokolliert den ersten Fehler, und dieser Text könnte Werte nennen.
+    }
   }
 
   private static Sitzung benutzt(Sitzung s, Instant jetzt) {
