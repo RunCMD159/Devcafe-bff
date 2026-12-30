@@ -10,7 +10,7 @@ Das BFF hält die Token vom Browser fern. Damit das trägt, braucht es weitere M
 | CSRF-Schutz | `SameSite=Strict` und Pflicht-Header `X-CSRF: 1` | Fremde Seiten lösen Aktionen mit dem Cookie aus | [RFC 10017, 6.1.3.3](quellen.md#rfc-10017) |
 | Content Security Policy | Strict CSP mit Nonces oder Hashes, als zusätzliche Schicht | Ausführung von Schadcode (XSS) | [OWASP CSP, Strict CSP](quellen.md#owasp-csp) |
 | Session-Ablauf | Limit bei Inaktivität und absolutes Limit, serverseitig geprüft | Missbrauch einer offenen oder gestohlenen Session | [OWASP Session, Idle und Absolute Timeout](quellen.md#owasp-session) |
-| Logout | Session im BFF ungültig machen, Token widerrufen | Session bleibt nach dem Abmelden nutzbar | [OWASP Session, Logout Button](quellen.md#owasp-session), [RFC 9700, 4.14.2](quellen.md#rfc-9700) |
+| Logout | Session im BFF ungültig machen, Token widerrufen | Session bleibt nach dem Abmelden nutzbar | [OWASP Session, Logout Button](quellen.md#owasp-session), [RFC 7009, 2](quellen.md#rfc-7009) |
 | Logout beim Authorization Server | Browser an dessen Logout-Endpunkt weiterleiten | Unbemerkte Neuanmeldung über die dortige Sitzung | [OIDC RP-Logout, 2](quellen.md#oidc-rp-logout) |
 | Erlaubte Ziel-APIs | Allowlist für Hosts und Pfade, keinen Weiterleitungen folgen | SSRF, Token fließen an fremde Hosts ab | [RFC 10017, 6.1.3.6](quellen.md#rfc-10017), [OWASP SSRF, Case 1](quellen.md#owasp-ssrf) |
 

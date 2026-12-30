@@ -7,6 +7,7 @@ Dieses Verzeichnis enthält die Quellen der Präsentation mit ihren wichtigsten 
 | RFC 10017 | [OAuth 2.0 for Browser-Based Applications](https://www.rfc-editor.org/rfc/rfc10017) | RFC, Best Current Practice (BCP 212), August 2026 | 2026-12-29 | 5, 6.1–6.3, 7–9 |
 | RFC 9700 | [Best Current Practice for OAuth 2.0 Security](https://www.rfc-editor.org/rfc/rfc9700) | RFC, Best Current Practice (BCP 240), Januar 2025 | 2026-12-29 | 2.1–2.5, 4.1, 4.5, 4.7, 4.8, 4.14 |
 | RFC 8252 | [OAuth 2.0 for Native Apps](https://www.rfc-editor.org/rfc/rfc8252) | RFC, Best Current Practice (BCP 212), Oktober 2017 | 2026-12-29 | 5–8 |
+| RFC 7009 | [OAuth 2.0 Token Revocation](https://www.rfc-editor.org/rfc/rfc7009) | RFC, Proposed Standard, August 2013 | 2026-12-30 | 2, 2.1, 2.2, 3 |
 | Cookies-Entwurf | [Cookies: HTTP State Management Mechanism (rfc6265bis)](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22) | Entwurf, Version 22 (in der Warteschlange des RFC Editors) | 2026-12-29 | 4.1.2, 4.1.3, 5.6.7, 8.8 |
 | Layered Cookies | [Cookies: HTTP State Management Mechanism (layered-cookies)](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-layered-cookies-02) | Entwurf, Version 02 (laut Datatracker abgelaufen) | 2026-12-29 | 4.1.3 |
 | OWASP Session | [Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) | OWASP Cheat Sheet | 2026-12-29 | Cookies, Session Expiration |
@@ -194,6 +195,19 @@ Der RFC-Index führt für RFC 8252 keine formale Aktualisierung und keine Ablös
 | PKCE-Unterstützung ist nun für alle Authorization Server vorgeschrieben, nicht nur für native Clients. | MUST | RFC 9700, 2.1.1 |
 | Gegen Mix-up-Angriffe nennt RFC 9700 vorrangig den Parameter iss (RFC 9207); eigene Redirect URIs sind dort eine Ausweichlösung. | SHOULD | RFC 9700, 2.1 |
 | RFC 9700 formuliert die Port-Ausnahme für „localhost redirection URIs“, obwohl RFC 8252 die Loopback-IP statt `localhost` empfiehlt. | Beschreibung | RFC 9700, 2.1 |
+
+## RFC 7009
+
+| Aussage | Verbindlichkeit | Abschnitt |
+|---|---|---|
+| Der Widerruf erlaubt es einem Client, seine Token zum Beispiel beim Logout ungültig zu machen. | Beschreibung | 1 |
+| Umsetzungen unterstützen den Widerruf von Refresh Token. | MUST | 2 |
+| Umsetzungen unterstützen den Widerruf von Access Token. | SHOULD | 2 |
+| Der Client sendet dafür einen HTTP POST an den Revocation-Endpunkt; Confidential Clients weisen sich dabei aus. | Beschreibung | 2, 2.1 |
+| Der Endpunkt ist nur über HTTPS erreichbar, und der Client prüft das. | MUST | 2 |
+| Wird ein Refresh Token widerrufen, macht der Authorization Server auch die Access Token aus derselben Freigabe ungültig, sofern er deren Widerruf unterstützt. | SHOULD | 2.1 |
+| Auch bei einem bereits ungültigen Token antwortet der Server mit HTTP 200. | Beschreibung | 2.2 |
+| Prüft der Resource Server in sich geschlossene Access Token ohne Rückfrage, braucht ein sofortiger Widerruf eine zusätzliche Abstimmung; kurze Laufzeiten begrenzen die Restzeit. | Beschreibung | 3 |
 
 ## Cookies-Entwurf
 

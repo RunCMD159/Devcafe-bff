@@ -180,7 +180,8 @@ sequenceDiagram
 **Kernaussage:** Logout endet an zwei Stellen: beim BFF und beim Authorization Server.
 
 - Beim Logout muss die Session mindestens serverseitig ungültig werden ([OWASP Session, Logout Button](quellen.md#owasp-session)).
-- Das Widerrufen des Refresh Tokens setzt voraus, dass der Authorization Server das anbietet.
+- Bietet der Authorization Server Token Revocation an, muss er den Widerruf von Refresh Token unterstützen und sollte auch den von Access Token unterstützen ([RFC 7009, 2](quellen.md#rfc-7009)).
+- Prüft die API Access Token ohne Rückfrage, können sie bis zum Ablauf weiter gelten. Kurze Laufzeiten begrenzen das ([RFC 7009, 3](quellen.md#rfc-7009)).
 - Der Parameter `id_token_hint` ist beim Aufruf des Logout-Endpunkts empfohlen ([OIDC RP-Logout, 2](quellen.md#oidc-rp-logout)).
 - Die Rückkehradresse `post_logout_redirect_uri` ist vorab registriert. Bei Abweichung leitet der Authorization Server nicht zurück.
 - Der Authorization Server fragt eventuell nach, ob die Abmeldung auch dort gelten soll.
