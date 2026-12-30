@@ -164,7 +164,7 @@ tasks:
     depends_on: [T-023]
     owns: ["client/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "pnpm -C client gate"
     notes: >-
       Angular 22.3, TypeScript 6.0.3, pnpm-Regeln aus tools/praesentation übernehmen; jedes Installationsskript einzeln entscheiden.
