@@ -151,7 +151,7 @@ tasks:
     depends_on: [T-023]
     owns: ["bestell-api/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "./mvnw -B -pl bestell-api verify"
     notes: >-
       GET /api/bestellungen mit festen, erfundenen Daten. Aussteller, Signatur, Ablauf und Empfänger prüfen. Je ein Test für
