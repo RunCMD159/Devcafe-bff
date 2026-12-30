@@ -27,7 +27,7 @@ tasks:
     depends_on: []
     owns: ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**", ".gitignore", "token-handler/**", "token-handler-beispiel/**", "bff/**", "bestell-api/**"]
     model_hint: sonnet
-    status: todo
+    status: done
     gate: "./mvnw -B verify"
     notes: >-
       Wrapper mit Maven 3.10.3 und Prüfsumme. Spring Boot 4.2.1 und Spring Cloud 2026.0.1 als BOM, release 21. Alle vier Module
@@ -42,7 +42,7 @@ tasks:
     depends_on: [T-018]
     owns: ["demo/gate.sh", "demo/scan/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "demo/gate.sh"
     notes: >-
       Teile einzeln aufrufbar: java, client, scan, e2e; ohne Angabe java, client und scan. Noch fehlende Teile melden sich deutlich
