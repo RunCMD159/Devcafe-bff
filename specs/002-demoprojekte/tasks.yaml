@@ -227,11 +227,6 @@ tasks:
       Toleranz 10 s statt 60 s. Nach dem Warten auf die Sperre Tokens neu lesen, nur bei vorhandener Session speichern. invalid_grant
       beendet die Session (401), Zeitüberschreitung oder 5xx nicht (503, auch beim Callback). Zeitlimit 5 s. Test mit 10
       gleichzeitigen Anfragen, mehrfach wiederholt. Öffentliche Schnittstelle: gültiges Access Token zur aktuellen Session.
-    # Offene Funde aus dem Review, vor T-032 zu beheben:
-    # 1. TokenErneuerung.beende: Cookie nur löschen, wenn loeschen die Session wirklich entfernt hat (sonst trifft es einen neuen Login).
-    # 2. Scheitert das Speichern nach einem Refresh, bleibt das verbrauchte Refresh Token in der Session; der nächste Refresh beendet sie.
-    # 3. Ohne expires_in oder bei höchstens 10 s Laufzeit löst jede Anfrage einen Refresh aus.
-    # 4. TokenFehlerAntwort ergibt 500 statt 401/503, wenn der Controller schon getOutputStream() benutzt hat.
 
   - id: T-032
     wave: 5
