@@ -6,7 +6,7 @@
 ## Approach
 Library, BFF und Bestell-API entstehen als Maven-Module, der Client als Angular-Projekt. Docker Compose startet alles hinter einem gemeinsamen Eingang mit HTTPS. Das OAuth-Protokoll übernimmt Spring Security; die Library ergänzt nur Ablage, Cookies, CSRF-Header, Ablaufzeiten und Widerruf ([ADR 0002](../../docs/adr/0002-token-handler-auf-spring-security-mit-eigener-session-ablage.md)).
 
-Zuerst entsteht ein **Durchstich**: Hostnamen, Zertifikat, Keycloak, Login und ein API-Aufruf. Er prüft die riskanteste Annahme auf macOS und Windows mit WSL2 ([ADR 0003](../../docs/adr/0003-feste-hostnamen-mit-lokalem-zertifikat.md)) und misst Startzeit und Speicher ([ADR 0004](../../docs/adr/0004-keycloak-als-identity-server.md)). Erst danach werden Library und Client ausgebaut, das Gegenbeispiel kommt zuletzt.
+Zuerst entsteht ein **Durchstich**: Hostnamen, Zertifikat, Keycloak, Login und ein API-Aufruf. Er prüft die riskanteste Annahme zunächst auf dem Entwicklungsrechner, später auf macOS und Windows mit WSL2 ([ADR 0003](../../docs/adr/0003-feste-hostnamen-mit-lokalem-zertifikat.md)) und misst Startzeit und Speicher ([ADR 0004](../../docs/adr/0004-keycloak-als-identity-server.md)). Erst danach werden Library und Client ausgebaut, das Gegenbeispiel kommt zuletzt.
 
 ## Architecture
 ```mermaid
@@ -63,6 +63,7 @@ Am Quellcode von Spring Security 7.2.1 und Spring Session 4.2.0 geprüft, sofern
 | `demo/keycloak/` | Realm mit Clients, Benutzern und Laufzeiten | REQ-042, REQ-054, REQ-056 |
 | `demo/demo.sh` | Befehle `setup`, `start`, `stop`, `remove`; Schalter für das Gegenbeispiel | REQ-050 bis REQ-052, REQ-056, NFR-012, NFR-013 |
 | `demo/README.md` | Einrichtung, Start und Rückbau je Plattform, Messwerte | REQ-049, REQ-052, NFR-011, NFR-019 |
+| `demo/plattformtest/` | Eigenständiger Test von Hostnamen, Zertifikat und Cookies auf macOS und Windows, mit Protokoll | REQ-049, NFR-011, NFR-013 |
 | `demo/e2e/` | Playwright-Prüfung der sieben Schritte und des Gegenbeispiels | REQ-025, REQ-029, REQ-042, REQ-044, REQ-055, REQ-056, NFR-008, NFR-011, NFR-016, NFR-018 |
 | `.gitignore` | `target/`, Angular-Ausgaben, `demo/.lokal/` für erzeugte Geheimnisse | NFR-012 |
 | `specs/002-demoprojekte/abnahme.md` | Manuelle Prüfungen je Plattform | REQ-049, REQ-052, NFR-011, NFR-019 |
@@ -153,7 +154,7 @@ Die E2E-Prüfung läuft hier gegen echte lokale Container statt gegen eine nachg
 **Laufzeit:** Java-Module, Client und Scans lassen sich getrennt und gleichzeitig ausführen. Weil der Entwicklungsrechner nur rund 8 GB Arbeitsspeicher hat, laufen Java-Tests und das vollständige Demosystem nacheinander.
 
 ## Rollout and rollback
-1. **Durchstich:** Zertifikat, Hostnamen, Eingang, Keycloak, einfacher Login und API-Aufruf. Messung von Zeit und Speicher. **Stopp:** Freigabe nach Test auf macOS und Windows mit WSL2.
+1. **Durchstich:** Zertifikat, Hostnamen, Eingang, Keycloak, einfacher Login und API-Aufruf. Messung von Zeit und Speicher. Vorerst genügt der Test auf dem Entwicklungsrechner; macOS und Windows folgen manuell mit `demo/plattformtest/`.
 2. **Library** mit allen Fehlerfällen und fremder Anwendung.
 3. **BFF und Bestell-API**, parallel dazu der **Client**.
 4. **Gesamtsystem:** Startbefehl, Anleitung, sieben Schritte automatisch.

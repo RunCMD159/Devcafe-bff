@@ -10,7 +10,7 @@ Kapitel 7 zeigt `app.example.com` und `login.example.com` per HTTPS. Teilnehmend
 ## Decision
 We will die Hostnamen aus Kapitel 7 über Hosts-Einträge verwenden. Ein Container erzeugt je Rechner eine Zertifizierungsstelle, die per Name Constraints nur die Demo-Hostnamen bestätigen darf, und damit das Serverzertifikat. Der private Schlüssel der Zertifizierungsstelle wird danach sofort gelöscht. Beides gilt höchstens 90 Tage.
 
-Die Entscheidung gilt erst nach dem Durchstich auf macOS und auf Windows mit WSL2 als angenommen.
+Für die weitere Umsetzung genügt vorerst ein erfolgreicher Durchstich auf dem Entwicklungsrechner (Linux). Endgültig angenommen ist die Entscheidung erst, wenn der manuelle Test mit `demo/plattformtest/` auf macOS und auf Windows mit WSL2 bestanden ist.
 
 ## Options
 | Option | Pros | Cons |

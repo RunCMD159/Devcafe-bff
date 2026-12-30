@@ -1,0 +1,347 @@
+# Aufgabenliste. Neben git die einzige Quelle für den Status. Nummern setzen Feature 001 fort.
+# status: todo | doing | done | blocked
+# model_hint: haiku (mechanisch) | sonnet (Logik, Tests, Konfiguration); Subagenten nie mit Opus.
+# owns: Pfade, die eine Aufgabe ändern darf. In einer Welle überschneiden sie sich nicht (Welle 0 läuft nacheinander).
+# Nachverfolgung: trace.mjs specs/002-demoprojekte
+#
+# Gilt für alle Aufgaben:
+#   - Verhalten nach spec.md, Aufbau und Fallen nach plan.md ("Verhalten, das der Standard nicht liefert"), ADR 0002 bis 0004.
+#   - Tests zuerst, Testnamen mit REQ-ID ("REQ-034: ..."). Zeitabhängiges mit gestellter Uhr statt Warten.
+#   - Nur Abhängigkeiten und Versionen aus plan.md. Fehlt eine oder greift eine Schutzregel: melden, nicht lockern.
+#   - Zertifikatsprüfung und CSRF-Schutz nie abschalten, auch nicht in Tests.
+#   - Keine Tokens, Codes, Cookies, Session-IDs oder Passwörter in Logs, Fehlern oder Testausgaben.
+#   - Sicherheitsrelevante Stellen mit deutschem Kommentar, der den Grund nennt (NFR-019).
+#   - Java-Paket de.devcafe.*, nicht veröffentlicht. Problem Details nach RFC 9457 für Fehler.
+#   - Rechner mit rund 8 GB RAM: Java-Tests und vollständiges Demosystem nie gleichzeitig, höchstens zwei Builds parallel.
+#   - Nichts an Hosts-Datei oder Zertifikatsspeicher des Rechners ändern; das macht ein Mensch.
+feature: 002-demoprojekte
+spec_version: 1
+gate_cmd: "demo/gate.sh"
+
+tasks:
+  # Welle 0: Durchstich (nacheinander)
+  - id: T-018
+    wave: 0
+    title: Maven-Projekt mit fixierten Versionen und leeren Modulen anlegen
+    req: [NFR-017]
+    depends_on: []
+    owns: ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**", ".gitignore", "token-handler/**", "token-handler-beispiel/**", "bff/**", "bestell-api/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B verify"
+    notes: >-
+      Wrapper mit Maven 3.10.3 und Prüfsumme. Spring Boot 4.2.1 und Spring Cloud 2026.0.1 als BOM, release 21. Alle vier Module
+      mit vollständigen POMs, damit spätere Wellen die POMs kaum anfassen; token-handler stellt seine Testklassen als Test-JAR bereit.
+      Enforcer: Konvergenz, keine Snapshots, keine Bereiche, nur Maven Central. CycloneDX-SBOM je Modul. .gitignore um target/,
+      Angular-Ausgaben und demo/.lokal/ ergänzen. Benötigt Netzwerk für Maven Central.
+
+  - id: T-019
+    wave: 0
+    title: Gemeinsames Gate mit Schwachstellen- und Geheimnis-Scan bereitstellen
+    req: [NFR-012, NFR-017]
+    depends_on: [T-018]
+    owns: ["demo/gate.sh", "demo/scan/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/gate.sh"
+    notes: >-
+      Teile einzeln aufrufbar: java, client, scan, e2e; ohne Angabe java, client und scan. Noch fehlende Teile melden sich deutlich
+      als "nicht vorhanden", nie als bestanden. Scan: osv-scanner 2.8.0 auf SBOMs, Lockfiles und Images, Gitleaks wie in
+      tools/praesentation; Abbruch ab Stufe "hoch". Ausnahmen nur in einer Datei mit Begründung und Ablaufdatum; abgelaufene
+      schlagen fehl. Negativtest mit einer bekannt verwundbaren SBOM. Vorher Herausgeber und Digest des Scanner-Images prüfen
+      und Freigabe für den Download einholen. Der Scanner sendet Paketnamen und Versionen an osv.dev.
+
+  - id: T-020
+    wave: 0
+    title: Lokales Zertifikat und Prüfung der Voraussetzungen umsetzen
+    req: [REQ-051, NFR-012, NFR-013]
+    depends_on: [T-019]
+    owns: ["demo/demo.sh", "demo/zertifikat/**", "demo/pruefungen/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/pruefungen/setup.sh"
+    notes: >-
+      demo.sh setup erzeugt in einem Container nach demo/.lokal/: Zertifizierungsstelle mit kritischen Name Constraints nur für die
+      Demo-Hostnamen, Serverzertifikat (höchstens 90 Tage), Truststore für Java, Client-Secret, Admin-Passwort. Schlüssel der
+      Zertifizierungsstelle danach löschen, Dateien nur für den Benutzer lesbar. Prüfen: anderer Name wird nicht akzeptiert.
+      Hosts-Eintrag, Port 443 und Zertifikat prüfen und Ursache mit Abhilfe nennen; in WSL2 zusätzlich die Hosts-Datei von Windows.
+      Nur Shell-Mittel, die macOS, Linux und WSL2 haben.
+
+  - id: T-021
+    wave: 0
+    title: Keycloak und HTTPS-Eingang mit Docker Compose starten
+    req: [REQ-050, REQ-054, NFR-010, NFR-014, NFR-017]
+    depends_on: [T-020]
+    owns: ["demo/compose.yaml", "demo/images/**", "demo/keycloak/**", "demo/eingang/**", "demo/demo.sh", "demo/pruefungen/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/pruefungen/betrieb.sh"
+    notes: >-
+      Images mit Digest, für AMD64 und ARM64 prüfen (nginx 1.30.9-alpine, node 24.24.0-alpine). Keycloak 26.8.3 als optimiertes
+      Image, Realm-Import mit Platzhaltern für Secret und Laufzeit (Standard 60 s), ohne Volume. Session und Refresh Token
+      gelten länger als die Demo. Exakte Redirect- und Logout-Adressen, PKCE S256 Pflicht, Empfänger (Audience) für die
+      Bestell-API, nur erfundene Benutzer. Nur 127.0.0.1:443 veröffentlichen, Admin-Oberfläche über den Eingang gesperrt,
+      login.example.com intern als Alias des Eingangs, Speichergrenzen je Dienst. Start wartet auf Bereitschaft und lädt nichts nach.
+      Freigabe für Image-Downloads vorher einholen.
+
+  - id: T-022
+    wave: 0
+    title: Login und einen API-Aufruf durchgängig zum Laufen bringen
+    req: [REQ-025, REQ-032, REQ-037]
+    depends_on: [T-021]
+    owns: ["bff/**", "bestell-api/**", "demo/compose.yaml", "demo/images/**", "demo/eingang/**", "demo/pruefungen/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl bff,bestell-api -am verify && demo/pruefungen/durchstich.sh"
+    notes: >-
+      Bewusst klein: Bordmittel von Spring Security im BFF, eine feste Route, schlichte Testseite statt Angular. Zeigen, dass der
+      Aussteller über denselben Namen in Browser und Containern stimmt, der Truststore greift und das Login-Cookie mit
+      SameSite=Strict beim Callback ankommt. Der BFF-Teil wird in T-033 durch die Library ersetzt.
+
+  - id: T-023
+    wave: 0
+    title: Durchstich messen und Anleitung für den Test auf allen Plattformen schreiben
+    req: [REQ-049, REQ-052, NFR-009, NFR-010, NFR-011]
+    depends_on: [T-022]
+    owns: ["demo/README.md", "demo/pruefungen/**", "specs/002-demoprojekte/abnahme.md"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/pruefungen/messung.sh"
+    notes: >-
+      Startzeit und Speicher auf dem Entwicklungsrechner messen und eintragen. Anleitung für Einrichtung und Rückbau je Plattform,
+      auch für Browser mit eigenem Zertifikatsspeicher; Zweck jedes Schritts mit Administratorrechten nennen.
+      Für den Durchstich genügt vorerst ein erfolgreicher Test auf dem Entwicklungsrechner (Entscheidung 5). macOS und Windows
+      prüft ein Mensch später mit demo/plattformtest/; das blockiert Welle 1 nicht, bleibt aber in abnahme.md offen. Schlägt
+      dort etwas fehl, ADR 0003 neu bewerten. Werden 120 s oder 4 GB verfehlt, ADR 0004 neu bewerten.
+
+  # Welle 1: Grundlagen (parallel)
+  - id: T-024
+    wave: 1
+    title: Session-Ablage, Cookies, Ablaufzeiten und geprüfte Konfiguration der Library bauen
+    req: [REQ-028, REQ-030, REQ-047, REQ-048]
+    depends_on: [T-023]
+    owns: ["token-handler/src/main/**", "token-handler/src/test/java/de/devcafe/tokenhandler/ablage/**", "token-handler/src/test/java/de/devcafe/tokenhandler/konfiguration/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl token-handler verify"
+    notes: >-
+      Schnittstelle nach ADR 0002: anlegen, lesen, atomar ändern (nur bei vorhandener Session), löschen; keine HttpSession.
+      IDs mit SecureRandom, 256 Bit. Limits 30 min und 8 h mit Clock. Offene Logins: 10 min, Obergrenze, regelmäßiges Aufräumen.
+      Auto-Konfiguration mit Präfix token-handler; eigene Ablage der Anwendung hat Vorrang. Wettlauf-Tests für Ändern gegen Löschen.
+
+  - id: T-025
+    wave: 1
+    title: Test-Identity-Server mit steuerbaren Fehlern bauen
+    req: [REQ-027, REQ-040, REQ-041, REQ-043]
+    depends_on: [T-023]
+    owns: ["token-handler/src/test/java/de/devcafe/tokenhandler/testserver/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl token-handler verify"
+    notes: >-
+      Hilfsmittel für die genannten REQs, die Prüfungen selbst folgen in T-030 bis T-032. HttpsServer des JDK mit beim Test
+      erzeugtem Zertifikat, signierte ID Tokens mit der vorhandenen JOSE-Bibliothek. Endpunkte: Discovery, Schlüssel, Authorize,
+      Token, Revocation. Steuerbar: Laufzeit, Rotation, Ablehnung, Hängen, Abbruch; zählt Refresh- und Widerrufsaufrufe.
+      Prüft PKCE und Client-Nachweis. Wird über das Test-JAR auch von token-handler-beispiel und bff genutzt.
+
+  - id: T-026
+    wave: 1
+    title: Bestell-API als Resource Server fertigstellen
+    req: [REQ-037]
+    depends_on: [T-023]
+    owns: ["bestell-api/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl bestell-api verify"
+    notes: >-
+      GET /api/bestellungen mit festen, erfundenen Daten. Aussteller, Signatur, Ablauf und Empfänger prüfen. Je ein Test für
+      fehlendes, abgelaufenes, manipuliertes und für andere Empfänger ausgestelltes Token. Alles Übrige ist gesperrt.
+
+  - id: T-027
+    wave: 1
+    title: Angular-Client mit Anmelden, Bestellungen laden und Abmelden anlegen
+    req: [REQ-044, NFR-015, NFR-017]
+    depends_on: [T-023]
+    owns: ["client/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "pnpm -C client gate"
+    notes: >-
+      Angular 22.3, TypeScript 6.0.3, pnpm-Regeln aus tools/praesentation übernehmen; jedes Installationsskript einzeln entscheiden.
+      Header X-CSRF nur für eigene Pfade. Kein automatischer Login, nichts im Browser-Speicher, keine externen Ressourcen.
+      Ausgabe muss ohne unsafe-inline für Skripte laufen (Einbettung von kritischem CSS prüfen). Skript gate: Typprüfung, Tests,
+      Build, Audit. Größe des ersten Ladens als Ausgangswert berichten und Budget festlegen. SBOM für den Client.
+
+  # Welle 2 bis 5: Library, daneben Client und BFF
+  - id: T-028
+    wave: 2
+    title: Prüfung von Session und CSRF-Header in der Library umsetzen
+    req: [REQ-031, REQ-033, REQ-034, NFR-015, NFR-016]
+    depends_on: [T-024, T-025]
+    owns: ["token-handler/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl token-handler verify"
+    notes: >-
+      Tests zu REQ-034 zuerst, weil der eigene Header den Standardschutz ersetzt. Reihenfolge: Session (401), Header (403); das
+      Ziel (404) prüft das BFF. Gilt für konfigurierte Pfade und /bff/user, /bff/logout; Login und Callback ausgenommen. Keine
+      CORS-Freigabe, auch nicht für Nachbar-Subdomains. Cache-Control: no-store. Log je Ablehnung ohne Werte.
+
+  - id: T-029
+    wave: 2
+    title: Fehlerzustände und Barrierefreiheit des Clients umsetzen
+    req: [REQ-045, NFR-018]
+    depends_on: [T-027]
+    owns: ["client/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "pnpm -C client gate"
+    notes: >-
+      Meldungen für 401, 502, 503, fehlende Verbindung und leere Liste. Ankündigung für Screenreader, Fokusführung, 320 px und 200 %
+      Zoom. Größe des ersten Ladens mit T-027 vergleichen.
+
+  - id: T-030
+    wave: 3
+    title: Login und Callback in der Library umsetzen
+    req: [REQ-025, REQ-026, REQ-027, REQ-029, NFR-016]
+    depends_on: [T-028]
+    owns: ["token-handler/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl token-handler verify"
+    notes: >-
+      Protokoll vollständig über Spring Security: Authorization Code, PKCE S256, state, Nonce. Eigene Ablage über dessen
+      Erweiterungspunkte. Neue Session-ID, Login-Eintrag nur einmal nutzbar, Ziel nach dem Login fest auf die Startseite.
+      Fehler 400 ohne code oder Tokens in Antwort und Log; Identity Server nicht erreichbar siehe T-031.
+
+  - id: T-031
+    wave: 4
+    title: Refresh mit Sperre je Session und Fehlerfällen umsetzen
+    req: [REQ-038, REQ-039, REQ-040, REQ-041, REQ-053]
+    depends_on: [T-030]
+    owns: ["token-handler/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl token-handler verify"
+    notes: >-
+      Toleranz 10 s statt 60 s. Nach dem Warten auf die Sperre Tokens neu lesen, nur bei vorhandener Session speichern. invalid_grant
+      beendet die Session (401), Zeitüberschreitung oder 5xx nicht (503, auch beim Callback). Zeitlimit 5 s. Test mit 10
+      gleichzeitigen Anfragen, mehrfach wiederholt. Öffentliche Schnittstelle: gültiges Access Token zur aktuellen Session.
+
+  - id: T-032
+    wave: 5
+    title: Logout mit Widerruf in der Library umsetzen
+    req: [REQ-042, REQ-043]
+    depends_on: [T-031]
+    owns: ["token-handler/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl token-handler verify"
+    notes: >-
+      Zuerst lokale Session löschen, dann Widerruf nach RFC 7009 mit Client-Nachweis und Zeitlimit. Fehler beim Widerruf nur als
+      Warnung. logoutUrl mit id_token_hint und fester Rückkehradresse. Wettlauf: Logout während eines Refresh; Löschen gewinnt,
+      ein danach erhaltenes Refresh Token wird widerrufen.
+
+  - id: T-033
+    wave: 5
+    title: BFF mit Library, festen Zielen und Fehlerübersetzung bauen
+    req: [REQ-029, REQ-032, REQ-033, REQ-035, REQ-036, NFR-016]
+    depends_on: [T-031, T-026]
+    owns: ["bff/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B -pl bff -am verify"
+    notes: >-
+      Ersetzt den Durchstich aus T-022. Spring Cloud Gateway MVC, erlaubt ist nur GET /api/bestellungen. Cookies und fremden
+      Authorization-Header entfernen, eigenes Token setzen. Keine Weiterleitungen, 5 s Zeitlimit, 401 und Weiterleitung der API
+      werden 502. Kodierte Pfade ergeben 404; weist Tomcat manche vorher mit 400 ab, melden statt umgehen. Gleichzeitig läuft
+      T-032: nur bereits vorhandene Schnittstellen der Library nutzen.
+
+  # Welle 6: Nachweis der Wiederverwendbarkeit, danach Stopp
+  - id: T-034
+    wave: 6
+    title: Library in fremder Anwendung nachweisen und dokumentieren
+    req: [REQ-046, REQ-047, NFR-020]
+    depends_on: [T-032, T-033]
+    owns: ["token-handler-beispiel/**", "token-handler/README.md", "token-handler/src/test/java/de/devcafe/tokenhandler/architektur/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "./mvnw -B verify"
+    notes: >-
+      Minimale Anwendung nur mit Library und Konfiguration; führt dort die Prüfungen zu REQ-025 bis REQ-028 und REQ-038 bis
+      REQ-043 aus. ArchUnit: kein Bezug zu BFF oder Gateway. README: Einbindung, Einstellungen, Kennzeichnung 0.x, Grenzen
+      (Ablage im Speicher, Sperre nur je Instanz, kein Rate Limiting).
+      STOPP danach: Sicherheitsreview von Library und BFF, bevor das Gesamtsystem entsteht.
+
+  # Welle 7 bis 8: Gesamtsystem
+  - id: T-035
+    wave: 7
+    title: Vollständiges Demosystem mit einem Befehl starten
+    req: [REQ-050, REQ-051, REQ-054, NFR-009, NFR-010, NFR-014, NFR-015]
+    depends_on: [T-034, T-029]
+    owns: ["demo/compose.yaml", "demo/images/**", "demo/eingang/**", "demo/keycloak/**", "demo/demo.sh", "demo/pruefungen/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/pruefungen/betrieb.sh"
+    notes: >-
+      Client in den Eingang aufnehmen, Testseite aus T-022 entfernen. CSP ohne unsafe-inline und unsafe-eval für Skripte, keine
+      fremden Frames. Prüfen: Start ohne Netzwerk, Ausgangszustand nach Neustart, jede fehlende Voraussetzung einzeln, nur lokale
+      Ports, Bestell-API nicht direkt erreichbar, Zeit und Speicher. Container ohne Root und ohne unnötige Rechte.
+
+  - id: T-036
+    wave: 8
+    title: Die sieben Demo-Schritte automatisch gegen das vollständige System prüfen
+    req: [REQ-029, REQ-038, REQ-042, REQ-044, NFR-008, NFR-011, NFR-016, NFR-018]
+    depends_on: [T-035]
+    owns: ["demo/e2e/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/gate.sh e2e"
+    notes: >-
+      Schritte und Konsolenzeilen genau nach docs/praesentation/07-live-demo.md, je ein Test pro Schritt. Playwright 1.66.1 mit
+      Chromium und Firefox; Freigabe für den Firefox-Download vorher einholen. Hostnamen über Testeinstellungen der Browser
+      auflösen. Alle Anfragen und Logs nach den echten Tokenwerten durchsuchen, ohne sie bei einem Fund auszugeben. axe ohne
+      Verstöße. Weicht die Demo vom Kapitel ab: melden, nicht den Test anpassen.
+
+  - id: T-037
+    wave: 8
+    title: Anleitung, Kommentare und Abnahmeliste vervollständigen
+    req: [REQ-049, REQ-052, NFR-011, NFR-019, NFR-020]
+    depends_on: [T-035]
+    owns: ["demo/README.md", "specs/002-demoprojekte/abnahme.md"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/pruefungen/setup.sh"
+    notes: >-
+      Anleitung an den endgültigen Stand anpassen, Fehlersuche ergänzen. Liste der sicherheitsrelevanten Codestellen mit
+      vorhandenem oder fehlendem Kommentar für das Review; fehlende melden. Abnahme je Plattform mit Chrome, Edge und Firefox.
+
+  # Welle 9: optional
+  - id: T-038
+    wave: 9
+    title: Unsicheres Gegenbeispiel getrennt und standardmäßig ausgeschaltet ergänzen
+    req: [REQ-055, REQ-056]
+    depends_on: [T-036, T-037]
+    owns: ["client/**", "demo/**"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/gate.sh client && demo/gate.sh e2e"
+    notes: >-
+      Optional, vor dem Start bestätigen lassen. oidc-client-ts 3.5.0 mit lesbarer Ablage, eigener Hostname (Hosts-Eintrag und
+      Zertifikat erweitern), Warnhinweis auf jeder Seite. Ausgeschaltet: nicht erreichbar und Client in Keycloak gesperrt.
+      Eingeschaltet: Die sieben Schritte bestehen unverändert, obwohl es eine Nachbar-Subdomain ist.
+
+  # Welle 10: Abnahme
+  - id: T-039
+    wave: 10
+    title: Gesamtabnahme vorbereiten und Stabilität nachweisen
+    req: [NFR-008, NFR-009, NFR-010, NFR-012, NFR-017]
+    depends_on: [T-036, T-037]
+    owns: ["specs/002-demoprojekte/abnahme.md", "demo/README.md"]
+    model_hint: sonnet
+    status: todo
+    gate: "demo/gate.sh && demo/gate.sh e2e"
+    notes: >-
+      Zehn fehlerfreie Durchläufe der sieben Schritte in Folge, Messwerte und Scans eintragen. Läuft nach T-038, falls das
+      Gegenbeispiel umgesetzt wird. Menschliche Prüfung danach: Eine unbeteiligte Person richtet die Demo nur mit der Anleitung
+      ein. Anschließend wird T-017 der Präsentation frei.
