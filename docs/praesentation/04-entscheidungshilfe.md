@@ -1,6 +1,6 @@
 # Entscheidungshilfe
 
-Vier Fragen mit Ja oder Nein führen zu genau einer Empfehlung. Beantworten Sie die Fragen für jedes Frontend einzeln.
+Vier Fragen mit Ja oder Nein führen zu genau einer Empfehlung. Die Fragen gelten für jedes Frontend einzeln.
 
 ## Entscheidungsbaum
 
