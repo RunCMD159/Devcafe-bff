@@ -58,7 +58,7 @@ tasks:
     depends_on: [T-019]
     owns: ["demo/demo.sh", "demo/zertifikat/**", "demo/pruefungen/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "demo/pruefungen/setup.sh"
     notes: >-
       demo.sh setup erzeugt in einem Container nach demo/.lokal/: Zertifizierungsstelle mit kritischen Name Constraints nur für die
