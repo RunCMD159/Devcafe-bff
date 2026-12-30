@@ -1,4 +1,4 @@
-# Demosystem: HTTPS-Eingang und Keycloak (REQ-050, NFR-014). BFF und Bestell-API folgen mit T-022 im Netz "anwendung".
+# Demosystem: HTTPS-Eingang, Keycloak, BFF und Bestell-API (REQ-050, NFR-014).
 # Gestartet wird nur über demo/demo.sh: Es setzt die Variablen und prüft vorher die Voraussetzungen.
 #   DEMO_MATERIAL               Verzeichnis mit Zertifikat und Geheimnissen (demo.sh setup)
 #   DEMO_UID, DEMO_GID          Benutzer, dem diese Dateien gehören; alle Dienste laufen damit, nie als root
@@ -14,6 +14,24 @@ x-haertung: &haertung
   security_opt: ["no-new-privileges:true"]
   restart: "no"
 
+# BFF und Bestell-API: nur im internen Netz, ohne veröffentlichten Port; Keycloak nur über den Eingang.
+x-java: &java
+  <<: *haertung
+  pull_policy: never
+  networks: [anwendung]
+  tmpfs: ["/tmp:size=32m,mode=1777"]
+  mem_limit: 384m
+  memswap_limit: 384m
+  pids_limit: 256
+
+# Bereit, sobald der Server antwortet. Ohne Actuator: ein eigener, von außen nicht erreichbarer Pfad.
+x-bereit: &bereit
+  test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:8080/intern/bereit"]
+  interval: 2s
+  timeout: 5s
+  retries: 30
+  start_period: 60s
+
 services:
   eingang:
     <<: *haertung
@@ -22,6 +40,10 @@ services:
     pull_policy: never
     depends_on:
       keycloak:
+        condition: service_healthy
+      bff:
+        condition: service_healthy
+      bestell-api:
         condition: service_healthy
     # Nur auf der lokalen Schnittstelle (NFR-014). Kein anderer Dienst veröffentlicht einen Port.
     ports: ["127.0.0.1:443:443"]
@@ -49,6 +71,36 @@ services:
       interval: 3s
       timeout: 5s
       retries: 10
+
+  # Ohne depends_on: Beide brauchen den Identity Server erst bei der ersten Anfrage. Sonst entstünde ein Kreis mit
+  # dem Eingang, der auf sie wartet.
+  bff:
+    <<: *java
+    build:
+      context: ..
+      dockerfile: demo/images/java.Dockerfile
+      args:
+        MODUL: bff
+    image: devcafe-demo/bff:lokal
+    # Secret und Truststore als einzelne Dateien, nur lesend (NFR-012).
+    secrets:
+      - client_secret
+      - source: truststore_p12
+        target: truststore
+    healthcheck: *bereit
+
+  bestell-api:
+    <<: *java
+    build:
+      context: ..
+      dockerfile: demo/images/java.Dockerfile
+      args:
+        MODUL: bestell-api
+    image: devcafe-demo/bestell-api:lokal
+    secrets:
+      - source: truststore_p12
+        target: truststore
+    healthcheck: *bereit
 
   keycloak:
     <<: *haertung
@@ -105,3 +157,6 @@ secrets:
     file: ${DEMO_MATERIAL:-./.lokal/material}/client-secret
   admin_passwort:
     file: ${DEMO_MATERIAL:-./.lokal/material}/admin-passwort
+  # Truststore für die Java-Dienste: enthält nur das öffentliche Serverzertifikat.
+  truststore_p12:
+    file: ${DEMO_MATERIAL:-./.lokal/material}/truststore.p12

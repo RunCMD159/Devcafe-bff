@@ -1,0 +1,12 @@
+# Erlaubnisliste: nur, was Maven zum Bauen braucht. Nie demo/.lokal, .git, .logs oder Ergebnisse vom Rechner.
+**
+!pom.xml
+!mvnw
+!.mvn
+!token-handler/pom.xml
+!token-handler/src/main
+!token-handler-beispiel/pom.xml
+!bff/pom.xml
+!bff/src/main
+!bestell-api/pom.xml
+!bestell-api/src/main

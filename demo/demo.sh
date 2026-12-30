@@ -23,7 +23,9 @@ umask 077
 DEMO_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
 ZERT_DIR=$DEMO_DIR/zertifikat
 IMAGE=devcafe-demo/zertifikat:lokal
-IMAGES_DIENSTE="devcafe-demo/keycloak:lokal devcafe-demo/eingang:lokal"
+IMAGES_DIENSTE="devcafe-demo/keycloak:lokal devcafe-demo/eingang:lokal devcafe-demo/bff:lokal devcafe-demo/bestell-api:lokal"
+# Reihenfolge für Meldungen: Der Eingang wartet auf alle anderen, er kommt zuletzt.
+DIENSTE="keycloak bff bestell-api eingang"
 PROJEKT=${COMPOSE_PROJECT_NAME:-devcafe-demo}
 SEKUNDEN=${DEMO_ACCESS_TOKEN_SEKUNDEN:-60}
 ZEITLIMIT=${DEMO_START_ZEITLIMIT:-120}
@@ -70,7 +72,7 @@ aufruf() {
 Aufruf: demo/demo.sh <befehl>
   setup [--neu]  Zertifikat und Geheimnisse für diesen Rechner erzeugen; --neu ersetzt vorhandene
   start [--ohne-rechnerpruefung]
-                 Voraussetzungen prüfen, Keycloak und HTTPS-Eingang starten und auf Bereitschaft warten.
+                 Voraussetzungen prüfen, alle Dienste starten und auf Bereitschaft warten.
                  Die Option lässt nur die Prüfung von Hosts-Eintrag und Vertrauen aus (für automatische Tests).
   stop           Dienste anhalten und Container entfernen
   remove         Container, Netze, Images, Zertifikat und Geheimnisse löschen und den Rückbau erklären
@@ -486,7 +488,7 @@ baue_dienste() {
   local ausgabe
   if ! ausgabe=$(dc build 2>&1); then
     printf '%s\n' "$ausgabe" | tail -n 20 >&2
-    ursache "Die Images für Keycloak und den Eingang ließen sich nicht bauen." \
+    ursache "Die Images der Dienste ließen sich nicht bauen." \
       "Meldung oben prüfen. Beim ersten Mal braucht setup eine Internetverbindung."
     exit 1
   fi
@@ -507,7 +509,7 @@ befehl_setup() {
   echo "Baue das Image für die Zertifikate ..."
   baue_image
   # Jetzt, mit Netzwerk: start lädt und baut nichts nach.
-  echo "Baue die Images für Keycloak und den Eingang (beim ersten Mal einige Minuten) ..."
+  echo "Baue die Images der Dienste (beim ersten Mal einige Minuten) ..."
   baue_dienste
 
   # Reste eines hart abgebrochenen Laufs, dessen Prozess nicht mehr lebt.
@@ -607,6 +609,19 @@ schwaerze() {
   done | sed -E 's/((password|passwort|secret|token|code|session_code|id_token_hint)=)[^&" ]+/\1***/g; s/eyJ[A-Za-z0-9._-]+/***/g'
 }
 
+staende() {
+  local dienst
+  for dienst in $DIENSTE; do printf '%s %s  ' "$dienst" "$(zustand "$dienst")"; done
+}
+alle_gesund() {
+  local dienst
+  for dienst in $DIENSTE; do [ "$(zustand "$dienst")" = healthy ] || return 1; done
+}
+vorhandene() {
+  local dienst
+  for dienst in $DIENSTE; do container_von "$dienst"; done
+}
+
 START_PID=""
 START_PROTOKOLL=""
 brich_start_ab() {
@@ -624,8 +639,8 @@ melde_start_fehler() { # abgelaufen=ja|nein
   else
     echo "URSACHE: Die Dienste ließen sich nicht starten." >&2
   fi
-  # Der Eingang wartet auf Keycloak: Zuerst den Dienst nennen, an dem es hängt.
-  for dienst in keycloak eingang; do
+  # Zuerst den Dienst nennen, an dem es hängt.
+  for dienst in $DIENSTE; do
     stand=$(zustand "$dienst")
     [ "$stand" = healthy ] && continue
     echo "Dienst $dienst ist nicht bereit (Zustand: $stand)." >&2
@@ -645,7 +660,7 @@ starte_dienste() {
   local beginn=$SECONDS gemeldet=0 dauer abgelaufen=nein status=0
   START_PROTOKOLL=$(mktemp "${TMPDIR:-/tmp}/devcafe-start.XXXXXX") || exit 1
   trap brich_start_ab INT TERM HUP
-  echo "Starte Keycloak und den HTTPS-Eingang (höchstens $ZEITLIMIT s) ..."
+  echo "Starte die Dienste (höchstens $ZEITLIMIT s) ..."
   dc up -d --pull never --no-build --remove-orphans --wait --wait-timeout "$ZEITLIMIT" >"$START_PROTOKOLL" 2>&1 &
   START_PID=$!
   while kill -0 "$START_PID" 2>/dev/null; do
@@ -659,7 +674,7 @@ starte_dienste() {
     fi
     if [ $((dauer - gemeldet)) -ge 5 ]; then
       gemeldet=$dauer
-      echo "  ... $dauer s: keycloak $(zustand keycloak), eingang $(zustand eingang)"
+      echo "  ... $dauer s: $(staende)"
     fi
   done
   wait "$START_PID" || status=$?
@@ -678,7 +693,7 @@ starte_dienste() {
 
 zeige_bereit() {
   echo "  Identity Server: https://login.example.com/realms/devcafe (Benutzer siehe demo/keycloak/README.md)"
-  echo "  https://app.example.com antwortet noch mit \"nichts vorhanden\": BFF und Bestell-API folgen mit T-022."
+  echo "  https://app.example.com zeigt die vorläufige Testseite aus T-022; Library und Client folgen."
   echo "  Beenden mit: demo/demo.sh stop"
 }
 
@@ -720,7 +735,7 @@ befehl_start() {
     exit 3
   fi
 
-  if [ "$(zustand keycloak)" = healthy ] && [ "$(zustand eingang)" = healthy ]; then
+  if alle_gesund; then
     laeuft=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(container_von keycloak)" |
       sed -n 's/^DEMO_ACCESS_TOKEN_SEKUNDEN=//p')
     if [ "$laeuft" != "$SEKUNDEN" ]; then
@@ -733,7 +748,7 @@ befehl_start() {
     return 0
   fi
   # Reste eines früheren Laufs entfernen, damit der Ausgangszustand sicher ist.
-  if [ -n "$(container_von keycloak)$(container_von eingang)" ]; then
+  if [ -n "$(vorhandene)" ]; then
     dc down --remove-orphans >/dev/null 2>&1
   fi
   starte_dienste

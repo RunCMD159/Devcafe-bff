@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gate der Aufgabe T-021: "demo.sh start" bringt Keycloak hinter dem HTTPS-Eingang hoch
-# (REQ-050, REQ-054, NFR-010, NFR-014, NFR-017). BFF und Bestell-API folgen mit T-022 und werden hier nicht geprüft.
+# (REQ-050, REQ-054, NFR-010, NFR-014, NFR-017). Seit T-022 laufen auch BFF und Bestell-API mit: Start, Härtung und
+# Ressourcen werden hier geprüft, Login und API-Aufruf in durchstich.sh.
 #
 # Braucht Docker, curl und Node auf dem Rechner, aber keine Hosts-Einträge, kein Vertrauen im Rechner und keine
 # Administratorrechte: Die Namen löst curl mit --resolve auf, das Zertifikat prüft es mit --cacert.
@@ -14,8 +15,8 @@ DEMO=$(cd "$HIER/.." && pwd)
 SKRIPT=$DEMO/demo.sh
 HELFER=$HIER/oidc.mjs
 NGINX=nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
-IMAGES="devcafe-demo/keycloak:lokal devcafe-demo/eingang:lokal devcafe-demo/zertifikat:lokal"
-ERWARTET=143 # Anzahl der Prüfungen: eine abgebrochene Gruppe darf nicht grün werden.
+IMAGES="devcafe-demo/keycloak:lokal devcafe-demo/eingang:lokal devcafe-demo/bff:lokal devcafe-demo/bestell-api:lokal devcafe-demo/zertifikat:lokal"
+ERWARTET=159 # Anzahl der Prüfungen: eine abgebrochene Gruppe darf nicht grün werden.
 ISSUER=https://login.example.com/realms/devcafe
 OIDC=$ISSUER/protocol/openid-connect
 RUECKGABE=https://app.example.com/bff/callback
@@ -214,7 +215,7 @@ erneuter_start() {
 }
 
 # ---------- Netz, Ports, Härtung ----------
-# Anfrage aus einem eigenen Container im Anwendungsnetz (dort laufen später BFF und Bestell-API).
+# Anfrage aus einem eigenen Container im Anwendungsnetz (dort laufen BFF und Bestell-API).
 imnetz() {
   docker run --rm --network "${P}_anwendung" --read-only --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" --mount "type=bind,src=$M/ca.crt,dst=/ca.crt,readonly" --entrypoint curl "$NGINX" \
@@ -224,7 +225,7 @@ imnetz() {
 netze() {
   local k n ports
   k=$(dienst_id keycloak)
-  gleich "NFR-014: genau zwei Dienste" "$(ids | wc -l | tr -d ' ')" 2
+  gleich "NFR-014: genau vier Dienste" "$(ids | wc -l | tr -d ' ')" 4
   ports=$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostIp}}:{{.HostPort}}->{{$p}} {{end}}{{end}}' $(ids) | tr -d '\n' | sed 's/ *$//')
   gleich "NFR-014: veröffentlicht ist nur 127.0.0.1:443" "$ports" "127.0.0.1:443->443/tcp"
   gleich "NFR-014: kein Dienst nutzt das Netz des Rechners" "$(docker inspect -f '{{.HostConfig.NetworkMode}}' $(ids) | grep -cx host)" 0
@@ -255,14 +256,14 @@ haertung() {
     wahr "NFR-010: $n hat eine Speichergrenze" test "$m" -gt 0
     summe=$((summe + m))
   done
-  # Es bleibt Platz für zwei Java-Dienste (BFF und Bestell-API).
+  # Alle vier Dienste, auch die beiden Java-Dienste, bleiben deutlich unter den 4 GB aus NFR-010.
   wahr "NFR-010: Summe der Grenzen höchstens 2 GB" test "$summe" -le $((2048 * 1024 * 1024))
 }
 
 speicher() {
   local c zeilen gesamt
   zeilen=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(ids))
-  gleich "NFR-010: Verbrauch für jeden Dienst messbar" "$(echo "$zeilen" | grep -c .)" 2
+  gleich "NFR-010: Verbrauch für jeden Dienst messbar" "$(echo "$zeilen" | grep -c .)" 4
   gesamt=$(echo "$zeilen" | awk '{ w = $2; f = 0; if (w ~ /GiB/) f = 1024; else if (w ~ /MiB/) f = 1; else if (w ~ /KiB/) f = 1 / 1024
     if (f == 0) { print 0; fehler = 1; exit } sub(/[A-Za-z]+$/, "", w); s += w * f } END { if (!fehler) printf "%d", s + 0.5 }')
   MESSUNG=$(echo "$zeilen" | sed "s/^$P-/  /")
@@ -279,7 +280,7 @@ speicher() {
 eingang() {
   local kopf p aus
   kopf=$(web -D - -o /dev/null "https://app.example.com/")
-  enthaelt "NFR-014: app.example.com: noch nichts vorhanden" "$kopf" " 404"
+  enthaelt "NFR-014: app.example.com liefert die Testseite" "$kopf" " 200"
   for p in "Strict-Transport-Security:" "X-Content-Type-Options: nosniff" "Referrer-Policy:" "Content-Security-Policy: default-src 'none'" "Cache-Control: no-store"; do
     enthaelt "NFR-014: app.example.com sendet ${p%%:*}" "$kopf" "$p"
   done
@@ -291,8 +292,8 @@ eingang() {
   # SECLEVEL=0, damit der Client das alte Protokoll wirklich anbietet und der Server ablehnen muss.
   aus=$(web -S --tlsv1.1 --tls-max 1.1 --ciphers 'DEFAULT@SECLEVEL=0' "https://app.example.com/" 2>&1)
   enthaelt "NFR-014: TLS 1.1 lehnt der Server ab" "$aus" "alert protocol version"
-  gleich "NFR-014: TLS 1.2 geht" "$(status --tlsv1.2 --tls-max 1.2 https://app.example.com/)" 404
-  gleich "NFR-014: TLS 1.3 geht" "$(status --tlsv1.3 https://app.example.com/)" 404
+  gleich "NFR-014: TLS 1.2 geht" "$(status --tlsv1.2 --tls-max 1.2 https://app.example.com/)" 200
+  gleich "NFR-014: TLS 1.3 geht" "$(status --tlsv1.3 https://app.example.com/)" 200
   falsch "NFR-014: ohne bekannten Namen kein TLS" curl --silent --max-time 10 --cacert "$M/ca.crt" https://127.0.0.1/
   gleich "NFR-014: gefälschte Weiterleitungs-Header ändern den Aussteller nicht" \
     "$(web -H 'X-Forwarded-Host: boese.example' -H 'X-Forwarded-Proto: http' -H 'Forwarded: host=boese.example' \
@@ -414,7 +415,9 @@ ablauf() {
   gleich "REQ-050: Code mit PKCE eingelöst" "$(einloesen "$d" "$d/verifier")" 200
   gleich "REQ-050: Access, Refresh und ID Token vorhanden" "$(helfer ablegen "$d" access_token refresh_token id_token <"$d/antwort")" ""
   gleich "REQ-054: Access Token läuft standardmäßig 60 s" "$(helfer laufzeit <"$d/access_token")" 60
-  gleich "REQ-054: expires_in ist 60" "$(helfer json expires_in <"$d/antwort")" 60
+  # Keycloak rechnet hier Ablauf minus jetzt: Über eine Sekundengrenze hinweg sind es 59. Exakt prüft die Zeile davor.
+  aus=$(helfer json expires_in <"$d/antwort")
+  wahr "REQ-054: expires_in ist 60 (oder 59 durch Rundung)" test "$aus" = 60 -o "$aus" = 59
   gleich "NFR-014: Empfänger des Access Token ist genau die Bestell-API" "$(helfer anspruch aud <"$d/access_token")" "bestell-api"
   gleich "REQ-050: Aussteller im Access Token" "$(helfer anspruch iss <"$d/access_token")" "$ISSUER"
   gleich "REQ-050: ID Token ist für das BFF" "$(helfer anspruch aud <"$d/id_token")" "$CLIENT"
