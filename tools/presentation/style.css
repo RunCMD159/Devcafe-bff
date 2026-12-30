@@ -1,0 +1,48 @@
+:root { --text: #1c2430; --accent: #0b5394; --line: #b8c2cc; --surface: #f3f5f7; }
+* { box-sizing: border-box; }
+/* Wrap long words, addresses and identifiers so nothing scrolls sideways or gets clipped. */
+body { margin: 0; color: var(--text); background: #fff; font: 1.125rem/1.6 sans-serif; overflow-wrap: anywhere; }
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1rem; }
+h1, h2, h3 { line-height: 1.25; color: var(--accent); }
+table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
+th, td { padding: 0.4em 0.6em; border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: break-word; hyphens: auto; hyphenate-limit-chars: 10 4 4; }
+/* Identifiers without spaces may break anywhere, normal words only with hyphenation. */
+td code, td a { overflow-wrap: anywhere; }
+.date { white-space: nowrap; }
+th { background: var(--surface); }
+pre { padding: 0.8em; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+code { font-family: monospace; }
+nav ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; max-width: 60rem; margin: 0 auto; padding: 1rem; list-style: none; }
+nav [aria-current="page"] { font-weight: bold; }
+.pager { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; max-width: 60rem; margin: 0 auto; padding: 0 1rem 2rem; }
+.pager [rel="next"] { margin-left: auto; }
+a { color: var(--accent); }
+img { max-width: 100%; height: auto; }
+.diagram { margin: 1.5rem 0; }
+/* Mermaid measures the labels without this page; inherited spacing and wrapping would clip them. */
+.diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; line-height: normal; overflow-wrap: normal; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Visible only on keyboard focus. */
+.skip-link { position: absolute; left: -100vw; padding: 0.5rem 1rem; background: #fff; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+
+@media screen {
+  /* Below the minimum width the text would become unreadable; then only the figure scrolls. */
+  .diagram, .table-frame { overflow-x: auto; }
+  .diagram svg { min-width: var(--min-width); }
+}
+
+@page { size: A4; margin: 15mm; }
+@media print {
+  body { font-size: 10.5pt; }
+  main { max-width: none; padding: 0; }
+  body > nav, .skip-link { display: none; }
+  .title-page + .chapter, .chapter + .chapter { break-before: page; }
+  .title-page + .chapter:empty { break-before: auto; }
+  h1, h2, h3 { break-after: avoid; }
+  /* Room for the outer border, which would otherwise be half cut off at the page edge. */
+  table { width: calc(100% - 2px); margin: 0 1px; }
+  pre, tr, img, .diagram { break-inside: avoid; }
+  /* At most one printed page minus margin, so nothing gets cut off. */
+  .diagram svg, img { max-height: 240mm; }
+}

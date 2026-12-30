@@ -9,13 +9,13 @@
   <version>0.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>devcafe-bff-parent</name>
-  <description>Demoprojekte zu Token Handler und Backend for Frontend</description>
+  <description>Demo projects for Token Handler and Backend for Frontend</description>
 
   <modules>
     <module>token-handler</module>
-    <module>token-handler-beispiel</module>
+    <module>token-handler-example</module>
     <module>bff</module>
-    <module>bestell-api</module>
+    <module>order-api</module>
   </modules>
 
   <properties>
@@ -23,12 +23,12 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-    <!-- Es wird nichts veröffentlicht: die Library ist 0.x. -->
+    <!-- Nothing is published: the library is 0.x. -->
     <maven.deploy.skip>true</maven.deploy.skip>
-    <!-- Das übergeordnete Projekt liefert nichts aus und bekommt keine SBOM; die Module schalten sie ein. -->
+    <!-- The parent project ships nothing and gets no SBOM; the modules switch it on. -->
     <cyclonedx.skip>true</cyclonedx.skip>
 
-    <!-- Abhängigkeiten -->
+    <!-- Dependencies -->
     <spring-boot.version>4.2.1</spring-boot.version>
     <spring-cloud.version>2026.0.1</spring-cloud.version>
     <archunit.version>1.5.1</archunit.version>
@@ -69,7 +69,7 @@
         <version>${archunit.version}</version>
       </dependency>
 
-      <!-- Eigene Module -->
+      <!-- Own modules -->
       <dependency>
         <groupId>de.devcafe</groupId>
         <artifactId>token-handler</artifactId>
@@ -103,7 +103,7 @@
           <artifactId>maven-compiler-plugin</artifactId>
           <version>${maven-compiler-plugin.version}</version>
           <configuration>
-            <!-- Spring liest Parameternamen zur Laufzeit. -->
+            <!-- Spring reads parameter names at runtime. -->
             <parameters>true</parameters>
           </configuration>
         </plugin>
@@ -117,7 +117,7 @@
           <artifactId>maven-failsafe-plugin</artifactId>
           <version>${maven-failsafe-plugin.version}</version>
           <configuration>
-            <!-- Sonst sähen Integrationstests nach dem Umpacken durch Spring Boot die Klassen nicht. -->
+            <!-- Otherwise integration tests would not see the classes after Spring Boot has repackaged the JAR. -->
             <classesDirectory>${project.build.outputDirectory}</classesDirectory>
           </configuration>
           <executions>
@@ -171,7 +171,7 @@
         <version>${maven-enforcer-plugin.version}</version>
         <executions>
           <execution>
-            <id>lieferkette</id>
+            <id>supply-chain</id>
             <goals>
               <goal>enforce</goal>
             </goals>
@@ -183,11 +183,11 @@
                 <requireJavaVersion>
                   <version>[21,)</version>
                 </requireJavaVersion>
-                <!-- Nur Maven Central (Vorgabe von Maven): kein Projekt-POM darf weitere Repositories eintragen.
-                     Repositories aus fremden POMs schaltet .mvn/maven.config ab. -->
+                <!-- Maven Central only (Maven's default): no project POM may add further repositories.
+                     .mvn/maven.config switches off repositories from third-party POMs. -->
                 <requireNoRepositories/>
                 <requirePluginVersions/>
-                <!-- Keine Bereiche, LATEST, RELEASE oder Snapshots, auch nicht transitiv. -->
+                <!-- No ranges, LATEST, RELEASE or snapshots, not even transitively. -->
                 <banDynamicVersions>
                   <ignores>
                     <ignore>de.devcafe:*</ignore>
@@ -197,7 +197,7 @@
                   <excludes>
                     <exclude>de.devcafe:*</exclude>
                   </excludes>
-                  <!-- Das einzige Elternprojekt ist das eigene und selbst ein Snapshot. -->
+                  <!-- The only parent project is our own and is itself a snapshot. -->
                   <failWhenParentIsSnapshot>false</failWhenParentIsSnapshot>
                 </requireReleaseDeps>
                 <dependencyConvergence/>
@@ -222,7 +222,7 @@
         <configuration>
           <outputFormat>json</outputFormat>
           <outputName>bom</outputName>
-          <!-- Sonst entfiele die SBOM, weil nichts veröffentlicht wird (maven.deploy.skip). -->
+          <!-- Otherwise the SBOM would be skipped because nothing is published (maven.deploy.skip). -->
           <skipNotDeployed>false</skipNotDeployed>
         </configuration>
       </plugin>

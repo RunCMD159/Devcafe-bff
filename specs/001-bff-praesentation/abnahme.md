@@ -13,10 +13,10 @@ Am 2026-12-30 mit den Befehlen aus dieser Checkliste ausgeführt. Sie ersetzt ke
 
 | Punkt | Befehl | Resultat |
 |---|---|---|
-| Tests und Export | `pnpm -C tools/praesentation gate` | alle Tests bestanden, Export erstellt |
-| NFR-002.3 | `pnpm -C tools/praesentation scan` (Teil `scan:pakete`) | keine bekannten Schwachstellen |
-| NFR-004.1 | `pnpm -C tools/praesentation scan` (Teil `scan:geheimnisse`) | 0 Funde |
-| NFR-007 | `pnpm -C tools/praesentation check:quellen` | alle Prüfdaten höchstens 30 Tage alt |
+| Tests und Export | `pnpm -C tools/presentation gate` | alle Tests bestanden, Export erstellt |
+| NFR-002.3 | `pnpm -C tools/presentation scan` (Teil `scan:packages`) | keine bekannten Schwachstellen |
+| NFR-004.1 | `pnpm -C tools/presentation scan` (Teil `scan:secrets`) | 0 Funde |
+| NFR-007 | `pnpm -C tools/presentation check:sources` | alle Prüfdaten höchstens 30 Tage alt |
 
 ## Teil 1: Ohne Demo prüfbar
 
@@ -123,15 +123,15 @@ Diese Punkte lassen sich mit dem fertigen Export und den Kapiteln prüfen, ohne 
 
 | Nr. | Kriterium | Wo prüfen | Ergebnis | Prüfer:in | Datum |
 |---|---|---|---|---|---|
-| NFR-002.1 | Alle Werkzeuge des Exports sind auf exakte Versionen fixiert, einschließlich transitiver Abhängigkeiten. | `tools/praesentation/package.json`, `tools/praesentation/pnpm-lock.yaml` (keine Bereichsangaben wie `^` oder `~`) | offen | | |
-| NFR-002.2 | Installationsskripte sind standardmäßig gesperrt; jede Ausnahme ist begründet. | `tools/praesentation/.npmrc`, `tools/praesentation/pnpm-workspace.yaml` | offen | | |
-| NFR-002.3 | Ein Schwachstellen-Scan meldet keine bekannten Schwachstellen der Stufe „hoch“ oder „kritisch“. | `pnpm -C tools/praesentation scan` (Teil `scan:pakete`) | offen | | |
+| NFR-002.1 | Alle Werkzeuge des Exports sind auf exakte Versionen fixiert, einschließlich transitiver Abhängigkeiten. | `tools/presentation/package.json`, `tools/presentation/pnpm-lock.yaml` (keine Bereichsangaben wie `^` oder `~`) | offen | | |
+| NFR-002.2 | Installationsskripte sind standardmäßig gesperrt; jede Ausnahme ist begründet. | `tools/presentation/.npmrc`, `tools/presentation/pnpm-workspace.yaml` | offen | | |
+| NFR-002.3 | Ein Schwachstellen-Scan meldet keine bekannten Schwachstellen der Stufe „hoch“ oder „kritisch“. | `pnpm -C tools/presentation scan` (Teil `scan:packages`) | offen | | |
 
 ### NFR-004: Keine Geheimnisse
 
 | Nr. | Kriterium | Wo prüfen | Ergebnis | Prüfer:in | Datum |
 |---|---|---|---|---|---|
-| NFR-004.1 | Der Secret-Scan meldet 0 Funde. | `pnpm -C tools/praesentation scan` (Teil `scan:geheimnisse`, Gitleaks) | offen | | |
+| NFR-004.1 | Der Secret-Scan meldet 0 Funde. | `pnpm -C tools/presentation scan` (Teil `scan:secrets`, Gitleaks) | offen | | |
 | NFR-004.2 | Beispiele in den Kapiteln sind frei von echten Zugangsdaten, Tokens, internen Hostnamen und personenbezogenen Daten. | `docs/praesentation/*.md` (Codebeispiele und Beispielwerte) | offen | | |
 
 Die Sichtprüfung der Screenshots folgt in Teil 2.
@@ -140,8 +140,8 @@ Die Sichtprüfung der Screenshots folgt in Teil 2.
 
 | Nr. | Kriterium | Wo prüfen | Ergebnis | Prüfer:in | Datum |
 |---|---|---|---|---|---|
-| NFR-005.1 | Der Browser-Export ist per Tastatur bedienbar. | `dist/praesentation/` im Browser, nur Tastatur (Tab-Reihenfolge, Sprunglink, Fokus, Diagramme erreichbar) | offen | | |
-| NFR-005.2 | Der Browser-Export ist bei 200 % Zoom lesbar. | `dist/praesentation/` im Browser bei 200 % Zoom | offen | | |
+| NFR-005.1 | Der Browser-Export ist per Tastatur bedienbar. | `dist/presentation/` im Browser, nur Tastatur (Tab-Reihenfolge, Sprunglink, Fokus, Diagramme erreichbar) | offen | | |
+| NFR-005.2 | Der Browser-Export ist bei 200 % Zoom lesbar. | `dist/presentation/` im Browser bei 200 % Zoom | offen | | |
 | NFR-005.3 | Jedes Diagramm hat eine Textbeschreibung mit derselben Kernaussage. | Kapitel mit Diagrammen in `docs/praesentation/`, Abgleich mit der Beschreibung im Export | offen | | |
 
 Die automatische Prüfung nach WCAG 2.2 AA mit 0 Verstößen läuft im Gate und steht unter „Automatisch geprüft“.
@@ -184,19 +184,19 @@ Diese Punkte brauchen die lauffähige Live-Demo am Vortragsrechner oder Screensh
 
 ## Automatisch geprüft
 
-Diese Punkte prüfen Tests. Die Abnahme muss sie nicht von Hand wiederholen. Befehl: `pnpm -C tools/praesentation gate` (Tests und Export) bzw. `pnpm -C tools/praesentation check:quellen` vor dem Vortrag.
+Diese Punkte prüfen Tests. Die Abnahme muss sie nicht von Hand wiederholen. Befehl: `pnpm -C tools/presentation gate` (Tests und Export) bzw. `pnpm -C tools/presentation check:sources` vor dem Vortrag.
 
 | REQ/NFR | Geprüft wird | Testdatei |
 |---|---|---|
-| REQ-002 | Vortragspfad: Minuten, Links, Kennzeichnung der Vertiefung | `tools/praesentation/inhalt.test.mjs` |
-| REQ-004 | Veraltete Verfahren sind gekennzeichnet und haben eine Alternative | `tools/praesentation/inhalt.test.mjs` |
-| REQ-013 | ELI5 mit höchstens fünf Sätzen und Alltagsvergleich | `tools/praesentation/inhalt.test.mjs` |
-| REQ-015 | Verweis auf Supply Chain und Tests: höchstens 150 Wörter | `tools/praesentation/inhalt.test.mjs` |
-| REQ-018 | Entwürfe sind als „Entwurf“ mit Version gekennzeichnet | `tools/praesentation/inhalt.test.mjs` |
-| REQ-021 | Browser-Export: Navigation, Diagramme als Grafik, kein JavaScript | `tools/praesentation/export.test.mjs` |
-| REQ-022 | PDF-Export: A4, Inhaltsverzeichnis, nichts abgeschnitten | `tools/praesentation/export.test.mjs` |
-| REQ-023 | Fehlerhaftes Diagramm bricht den Export mit Datei ab | `tools/praesentation/export.test.mjs` |
-| REQ-024 | Defekter interner Link bricht den Export mit Datei und Link ab | `tools/praesentation/export.test.mjs` |
-| NFR-003 | Keine externen Anfragen, Content Security Policy | `tools/praesentation/export.test.mjs` |
-| NFR-005 (teilweise) | WCAG 2.2 AA mit 0 Verstößen (axe), Tastatur-Erreichbarkeit der Diagramme, Lesbarkeit bei 320 und 640 px | `tools/praesentation/export.test.mjs` |
-| NFR-007 | Alle Quellen höchstens 30 Tage alt (vor dem Vortrag per `check:quellen`) | `tools/praesentation/inhalt.test.mjs` |
+| REQ-002 | Vortragspfad: Minuten, Links, Kennzeichnung der Vertiefung | `tools/presentation/content.test.mjs` |
+| REQ-004 | Veraltete Verfahren sind gekennzeichnet und haben eine Alternative | `tools/presentation/content.test.mjs` |
+| REQ-013 | ELI5 mit höchstens fünf Sätzen und Alltagsvergleich | `tools/presentation/content.test.mjs` |
+| REQ-015 | Verweis auf Supply Chain und Tests: höchstens 150 Wörter | `tools/presentation/content.test.mjs` |
+| REQ-018 | Entwürfe sind als „Entwurf“ mit Version gekennzeichnet | `tools/presentation/content.test.mjs` |
+| REQ-021 | Browser-Export: Navigation, Diagramme als Grafik, kein JavaScript | `tools/presentation/export.test.mjs` |
+| REQ-022 | PDF-Export: A4, Inhaltsverzeichnis, nichts abgeschnitten | `tools/presentation/export.test.mjs` |
+| REQ-023 | Fehlerhaftes Diagramm bricht den Export mit Datei ab | `tools/presentation/export.test.mjs` |
+| REQ-024 | Defekter interner Link bricht den Export mit Datei und Link ab | `tools/presentation/export.test.mjs` |
+| NFR-003 | Keine externen Anfragen, Content Security Policy | `tools/presentation/export.test.mjs` |
+| NFR-005 (teilweise) | WCAG 2.2 AA mit 0 Verstößen (axe), Tastatur-Erreichbarkeit der Diagramme, Lesbarkeit bei 320 und 640 px | `tools/presentation/export.test.mjs` |
+| NFR-007 | Alle Quellen höchstens 30 Tage alt (vor dem Vortrag per `check:sources`) | `tools/presentation/content.test.mjs` |

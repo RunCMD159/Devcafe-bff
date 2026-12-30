@@ -320,7 +320,7 @@ Alle Abhängigkeiten müssen auf exakte Versionen und Container-Images auf Diges
 Der Client muss WCAG 2.2 AA in einer automatisierten Prüfung mit 0 Verstößen bestehen, per Tastatur bedienbar und bei 200 % Zoom sowie 320 px Breite nutzbar sein. Fehlermeldungen werden Screenreadern angekündigt.
 
 ### NFR-019: Verständlicher Code
-Jede sicherheitsrelevante Stelle muss einen deutschen Kommentar mit dem Grund haben. Oberfläche und Anleitung sind auf Deutsch. Nachweis: Review anhand einer Liste dieser Stellen.
+Jede sicherheitsrelevante Stelle muss einen englischen Kommentar mit dem Grund haben. Oberfläche und Anleitung sind auf Deutsch. Nachweis: Review anhand einer Liste dieser Stellen.
 
 ### NFR-020: Reifegrad der Library
 Version und Anleitung müssen die Library als 0.x ohne Freigabe für den Produktiveinsatz kennzeichnen und ihre bekannten Grenzen nennen, mindestens die Ablage im Speicher und das fehlende Rate Limiting.

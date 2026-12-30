@@ -23,7 +23,7 @@ flowchart LR
 ```
 
 - **Ausgabe:** HTML-Seiten mit eingebettetem SVG, einer lokalen CSS-Datei und ohne JavaScript. Eine Content Security Policy sperrt externe Ressourcen.
-- **Ausgabeordner:** `dist/praesentation/`, wird nicht versioniert. Er wird erst ersetzt, wenn der Export vollständig gelungen ist.
+- **Ausgabeordner:** `dist/presentation/`, wird nicht versioniert. Er wird erst ersetzt, wenn der Export vollständig gelungen ist.
 - **PDF:** alle Kapitel in einem Dokument mit verlinktem Inhaltsverzeichnis, A4.
 
 ## Kapitel und Zeitbudget
@@ -59,11 +59,11 @@ Die Minuten sind ungefähre Richtwerte. Passen Vortrag und Fragen im Probelauf n
 | `docs/praesentation/glossar.md` | Fachbegriffe | NFR-006 |
 | `docs/praesentation/quellen.md` | Titel, Link, Status, Prüfdatum | REQ-017, REQ-018, NFR-007 |
 | `docs/praesentation/bilder/` | Demo-Screenshots, sobald die Demo existiert | REQ-020, NFR-004 |
-| `tools/praesentation/export.mjs` | Ablauf des Exports | REQ-021, REQ-022, REQ-023, REQ-024 |
-| `tools/praesentation/style.css` | Bildschirm- und Drucklayout | REQ-022, NFR-005 |
-| `tools/praesentation/export.test.mjs` | Tests des Exports | REQ-021 bis REQ-024, NFR-003, NFR-005 |
-| `tools/praesentation/inhalt.test.mjs` | Prüfbare Inhaltsregeln | REQ-002, REQ-004, REQ-013, REQ-015, REQ-018, NFR-001, NFR-007 |
-| `tools/praesentation/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` | Fixierte Abhängigkeiten und Schutzregeln | NFR-002 |
+| `tools/presentation/export.mjs` | Ablauf des Exports | REQ-021, REQ-022, REQ-023, REQ-024 |
+| `tools/presentation/style.css` | Bildschirm- und Drucklayout | REQ-022, NFR-005 |
+| `tools/presentation/export.test.mjs` | Tests des Exports | REQ-021 bis REQ-024, NFR-003, NFR-005 |
+| `tools/presentation/content.test.mjs` | Prüfbare Inhaltsregeln | REQ-002, REQ-004, REQ-013, REQ-015, REQ-018, NFR-001, NFR-007 |
+| `tools/presentation/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` | Fixierte Abhängigkeiten und Schutzregeln | NFR-002 |
 | `.gitignore` | `node_modules/`, `dist/` | NFR-002 |
 | `specs/001-bff-praesentation/abnahme.md` | Checkliste für manuelle Prüfungen | alle manuell geprüften REQ |
 
@@ -78,7 +78,7 @@ Keine APIs oder Schemas. Zwei interne Vereinbarungen:
 | 1 | Eigenes Exportskript | VitePress, Pandoc mit Mermaid-CLI | [0001](../../docs/adr/0001-praesentation-mit-eigenem-schlanken-export.md) |
 | 2 | Tests mit dem in Node enthaltenen Test-Runner | Vitest | – |
 | 3 | Mermaid 12.4.1 statt der zwei Wochen alten Hauptversion 13.0.0 | Mermaid 13 | – |
-| 4 | Export gekapselt in `tools/praesentation/` | Paketdateien im Projektstamm; würden sich mit den Demoprojekten mischen | – |
+| 4 | Export gekapselt in `tools/presentation/` | Paketdateien im Projektstamm; würden sich mit den Demoprojekten mischen | – |
 
 ### Neue Abhängigkeiten
 Am 2026-12-29 in der npm-Registry geprüft: Alle Versionen sind mindestens 7 Tage alt, haben Provenance und keine Installationsskripte.

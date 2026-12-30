@@ -1,4 +1,0 @@
-# Shell-Dateien brauchen auch nach dem Auschecken unter Windows Unix-Zeilenenden.
-*.sh text eol=lf
-server/** text eol=lf
-*.ps1 text eol=crlf

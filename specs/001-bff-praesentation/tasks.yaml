@@ -13,7 +13,7 @@
 #   - Nur erfundene Daten, keine echten Tokens oder Hostnamen (NFR-004).
 feature: 001-bff-praesentation
 spec_version: 2
-gate_cmd: "pnpm -C tools/praesentation gate"
+gate_cmd: "pnpm -C tools/presentation gate"
 
 tasks:
   # Welle 0: Grundlage (nacheinander)
@@ -22,15 +22,15 @@ tasks:
     title: Abgesichertes Werkzeugpaket für den Export anlegen
     req: [NFR-002]
     depends_on: []
-    owns: ["tools/praesentation/package.json", "tools/praesentation/pnpm-lock.yaml", "tools/praesentation/pnpm-workspace.yaml", "tools/praesentation/.npmrc", ".gitignore"]
+    owns: ["tools/presentation/package.json", "tools/presentation/pnpm-lock.yaml", "tools/presentation/pnpm-workspace.yaml", "tools/presentation/.npmrc", ".gitignore"]
     model_hint: sonnet
     status: done
-    gate: "pnpm -C tools/praesentation install --frozen-lockfile && pnpm -C tools/praesentation audit --audit-level high"
+    gate: "pnpm -C tools/presentation install --frozen-lockfile && pnpm -C tools/presentation audit --audit-level high"
     notes: >-
       Exakte Versionen aus plan.md: marked 18.4.2, mermaid 12.4.1, playwright-core 1.66.1, axe-core 4.14.1 (dev).
       minimumReleaseAge 10080, strictDepBuilds, trustPolicy no-downgrade, blockExoticSubdeps, ignore-scripts,
       packageManager und engines fixiert. Skripte: test, export, gate (test und export), scan (audit und Gitleaks-Container
-      mit Digest), check:quellen. Lockfile auf unerwartete Quellen prüfen. Schlägt eine Regel an: melden, nicht lockern.
+      mit Digest), check:sources. Lockfile auf unerwartete Quellen prüfen. Schlägt eine Regel an: melden, nicht lockern.
       Benötigt Netzwerk für Pakete.
 
   - id: T-002
@@ -38,10 +38,10 @@ tasks:
     title: Durchstich von einem Markdown-Kapitel mit Diagramm bis zu HTML und PDF
     req: [REQ-021, REQ-022]
     depends_on: [T-001]
-    owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
+    owns: ["tools/presentation/export.mjs", "tools/presentation/export.test.mjs", "tools/presentation/style.css", "tools/presentation/test-sources/**"]
     model_hint: sonnet
     status: done
-    gate: "pnpm -C tools/praesentation test"
+    gate: "pnpm -C tools/presentation test"
     notes: >-
       Benötigt den einmaligen Chromium-Download über playwright-core (Freigabe vorher einholen). Dabei klären, ob der
       Download auf Integrität geprüft wird; sonst eigene Prüfsumme festhalten. Testkapitel mit realistischem Login-Ablauf,
@@ -53,13 +53,13 @@ tasks:
     title: Export um Navigation, Gesamt-PDF und Abbruch bei Fehlern ergänzen
     req: [REQ-021, REQ-022, REQ-023, REQ-024, NFR-003]
     depends_on: [T-002]
-    owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
+    owns: ["tools/presentation/export.mjs", "tools/presentation/export.test.mjs", "tools/presentation/style.css", "tools/presentation/test-sources/**"]
     model_hint: sonnet
     status: done
-    gate: "pnpm -C tools/praesentation test"
+    gate: "pnpm -C tools/presentation test"
     notes: >-
       Reihenfolge aus der Kapitelliste der README.md; nicht gelistete Kapitel sind ein Fehler. Interne Links samt
-      Sprungmarken prüfen. Abbruch mit Fehlerstatus, Datei und Ursache. dist/praesentation erst nach vollständigem Erfolg
+      Sprungmarken prüfen. Abbruch mit Fehlerstatus, Datei und Ursache. dist/presentation erst nach vollständigem Erfolg
       ersetzen. Kein JavaScript in der Ausgabe, Content Security Policy, Test auf 0 externe Anfragen.
       Negativfälle zuerst als Tests schreiben.
 
@@ -68,10 +68,10 @@ tasks:
     title: Barrierefreiheit und vollständige Darstellung automatisch prüfen
     req: [REQ-022, NFR-005]
     depends_on: [T-003]
-    owns: ["tools/praesentation/export.mjs", "tools/praesentation/export.test.mjs", "tools/praesentation/style.css", "tools/praesentation/testquellen/**"]
+    owns: ["tools/presentation/export.mjs", "tools/presentation/export.test.mjs", "tools/presentation/style.css", "tools/presentation/test-sources/**"]
     model_hint: sonnet
     status: done
-    gate: "pnpm -C tools/praesentation test"
+    gate: "pnpm -C tools/presentation test"
     notes: >-
       axe-core mit WCAG 2.2 AA ohne Verstöße auf jeder Seite. Im Drucklayout A4 darf nichts abgeschnitten sein.
       Diagramm ohne accTitle oder accDescr ist ein Exportfehler. Browser in den Tests gemeinsam nutzen, damit sie kurz bleiben.
@@ -81,14 +81,14 @@ tasks:
     title: Kapitelgerüst und automatische Inhaltsregeln anlegen
     req: [REQ-002, REQ-004, REQ-013, REQ-015, REQ-018, NFR-001, NFR-007]
     depends_on: [T-004]
-    owns: ["docs/praesentation/**", "tools/praesentation/inhalt.test.mjs", "tools/praesentation/inhaltsregeln.mjs"]
+    owns: ["docs/praesentation/**", "tools/presentation/content.test.mjs", "tools/presentation/content-rules.mjs"]
     model_hint: sonnet
     status: done
     notes: >-
       Alle Seiten aus plan.md mit Titel und Platzhalter-Vermerk anlegen, Kapitelliste in README.md. Regeln als Funktionen
       mit eigenen kleinen Testquellen. Auf echte Seiten nur anwenden, wenn der Vermerk entfernt ist. Regeln: Minutenangabe
       und Link je Abschnitt (Summe nur als Hinweis, da Richtwert), veraltete Verfahren markiert, ELI5 höchstens 5 Sätze,
-      Supply-Chain-Verweis höchstens 150 Wörter, Entwürfe mit Version. Prüfdatum höchstens 30 Tage alt nur in check:quellen.
+      Supply-Chain-Verweis höchstens 150 Wörter, Entwürfe mit Version. Prüfdatum höchstens 30 Tage alt nur in check:sources.
 
   - id: T-006
     wave: 0
@@ -227,4 +227,4 @@ tasks:
     status: blocked
     notes: >-
       Blockiert, bis die Demoprojekte laufen. Je Demo-Schritt ein Screenshot oder eine Aufzeichnung, offline nutzbar und ohne
-      echte Daten. Den Probelauf führt ein Mensch durch. Vor dem Vortrag check:quellen ausführen.
+      echte Daten. Den Probelauf führt ein Mensch durch. Vor dem Vortrag check:sources ausführen.

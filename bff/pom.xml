@@ -12,7 +12,7 @@
 
   <artifactId>bff</artifactId>
   <name>bff</name>
-  <description>Backend for Frontend: Library, Spring Cloud Gateway Server MVC und Spring Security</description>
+  <description>Backend for Frontend: Library, Spring Cloud Gateway Server MVC and Spring Security</description>
 
   <properties>
     <cyclonedx.skip>false</cyclonedx.skip>

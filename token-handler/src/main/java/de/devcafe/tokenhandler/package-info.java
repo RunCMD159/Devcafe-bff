@@ -1,2 +1,2 @@
-/** Token Handler: Login, Session-Ablage und Token-Verwaltung für Backends von Browser-Anwendungen. */
+/** Token handler: login, session storage and token management for backends of browser applications. */
 package de.devcafe.tokenhandler;

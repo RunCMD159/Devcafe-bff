@@ -12,7 +12,7 @@
 
   <artifactId>token-handler</artifactId>
   <name>token-handler</name>
-  <description>Library: Token Handler als Auto-Konfiguration auf Spring Security OAuth2 Client (Servlet). Kennt weder Gateway noch BFF.</description>
+  <description>Library: Token Handler as auto-configuration on Spring Security OAuth2 Client (Servlet). Knows neither gateway nor BFF.</description>
 
   <properties>
     <cyclonedx.skip>false</cyclonedx.skip>

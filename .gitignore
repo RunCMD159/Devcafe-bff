@@ -4,10 +4,10 @@ dist/
 # Maven
 target/
 
-# Angular-Ausgaben
+# Angular output
 client/dist/
 client/.angular/
 coverage/
 
-# Lokal erzeugte Zertifikate und Geheimnisse der Demo
-demo/.lokal/
+# Locally generated certificates and secrets of the demo
+demo/.local/

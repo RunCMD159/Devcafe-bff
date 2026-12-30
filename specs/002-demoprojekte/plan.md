@@ -54,18 +54,18 @@ Am Quellcode von Spring Security 7.2.1 und Spring Session 4.2.0 geprüft, sofern
 |---|---|---|
 | `pom.xml`, `mvnw`, `.mvn/` | Übergeordnetes Projekt, fixierte Versionen, Enforcer, SBOM | NFR-017 |
 | `token-handler/` | Library mit Auto-Konfiguration, README und Tests | REQ-025 bis REQ-031, REQ-033, REQ-034, REQ-038 bis REQ-043, REQ-046 bis REQ-048, REQ-053, NFR-016, NFR-020 |
-| `token-handler-beispiel/` | Minimale fremde Anwendung nur mit der Library; führt die gemeinsamen Prüfungen aus | REQ-046, REQ-047 |
+| `token-handler-example/` | Minimale fremde Anwendung nur mit der Library; führt die gemeinsamen Prüfungen aus | REQ-046, REQ-047 |
 | `bff/` | Routing, erlaubte Ziele, Fehlerübersetzung | REQ-029, REQ-032, REQ-033, REQ-035, REQ-036, NFR-015, NFR-016 |
-| `bestell-api/` | Resource Server mit festen Bestellungen, prüft Aussteller, Ablauf und Empfänger | REQ-032, REQ-037 |
+| `order-api/` | Resource Server mit festen Bestellungen, prüft Aussteller, Ablauf und Empfänger | REQ-032, REQ-037 |
 | `client/` | Angular-Client; `projects/gegenbeispiel/` für den unsicheren Client | REQ-044, REQ-045, REQ-055, NFR-018 |
 | `demo/compose.yaml`, `demo/images/` | Dienste, Speichergrenzen, Images mit Digest | REQ-050, NFR-009, NFR-010, NFR-014, NFR-017 |
 | `demo/eingang/` | nginx: HTTPS, Client-Dateien, Sicherheits-Header | NFR-014, NFR-015 |
 | `demo/keycloak/` | Realm mit Clients, Benutzern und Laufzeiten | REQ-042, REQ-054, REQ-056 |
 | `demo/demo.sh` | Befehle `setup`, `start`, `stop`, `remove`; Schalter für das Gegenbeispiel | REQ-050 bis REQ-052, REQ-056, NFR-012, NFR-013 |
 | `demo/README.md` | Einrichtung, Start und Rückbau je Plattform, Messwerte | REQ-049, REQ-052, NFR-011, NFR-019 |
-| `demo/plattformtest/` | Eigenständiger Test von Hostnamen, Zertifikat und Cookies auf macOS und Windows, mit Protokoll | REQ-049, NFR-011, NFR-013 |
+| `demo/platform-test/` | Eigenständiger Test von Hostnamen, Zertifikat und Cookies auf macOS und Windows, mit Protokoll | REQ-049, NFR-011, NFR-013 |
 | `demo/e2e/` | Playwright-Prüfung der sieben Schritte und des Gegenbeispiels | REQ-025, REQ-029, REQ-042, REQ-044, REQ-055, REQ-056, NFR-008, NFR-011, NFR-016, NFR-018 |
-| `.gitignore` | `target/`, Angular-Ausgaben, `demo/.lokal/` für erzeugte Geheimnisse | NFR-012 |
+| `.gitignore` | `target/`, Angular-Ausgaben, `demo/.local/` für erzeugte Geheimnisse | NFR-012 |
 | `specs/002-demoprojekte/abnahme.md` | Manuelle Prüfungen je Plattform | REQ-049, REQ-052, NFR-011, NFR-019 |
 | `docs/praesentation/07-live-demo.md`, `vertiefung-ablaeufe.md` | Nur falls der Durchstich Abweichungen erzwingt | NFR-008 |
 
@@ -114,7 +114,7 @@ Am 2026-12-30 in Maven Central, npm und den Container-Registries geprüft. Alle 
 | `node` | 24.24.0-alpine | Bauen des Clients |
 | `ghcr.io/google/osv-scanner` | 2.8.0 | Schwachstellen-Scan |
 
-Images werden beim Anlegen auf ihren Digest fixiert. Für AMD64 und ARM64 bestätigt sind Keycloak und Temurin; nginx und Node sind es für ihre allgemeinen Tags, für die festen Versionen prüft das der Durchstich. Das Image des Scanners und dessen Herausgeber werden vor der ersten Nutzung geprüft. Die pnpm-Regeln aus `tools/praesentation` gelten unverändert auch für `client/` und `demo/e2e/`.
+Images werden beim Anlegen auf ihren Digest fixiert. Für AMD64 und ARM64 bestätigt sind Keycloak und Temurin; nginx und Node sind es für ihre allgemeinen Tags, für die festen Versionen prüft das der Durchstich. Das Image des Scanners und dessen Herausgeber werden vor der ersten Nutzung geprüft. Die pnpm-Regeln aus `tools/presentation` gelten unverändert auch für `client/` und `demo/e2e/`.
 
 ## Threat model (lightweight)
 | Asset | Threat (STRIDE) | Mitigation | REQ/NFR |
@@ -154,7 +154,7 @@ Die E2E-Prüfung läuft hier gegen echte lokale Container statt gegen eine nachg
 **Laufzeit:** Java-Module, Client und Scans lassen sich getrennt und gleichzeitig ausführen. Weil der Entwicklungsrechner nur rund 8 GB Arbeitsspeicher hat, laufen Java-Tests und das vollständige Demosystem nacheinander.
 
 ## Rollout and rollback
-1. **Durchstich:** Zertifikat, Hostnamen, Eingang, Keycloak, einfacher Login und API-Aufruf. Messung von Zeit und Speicher. Vorerst genügt der Test auf dem Entwicklungsrechner; macOS und Windows folgen manuell mit `demo/plattformtest/`.
+1. **Durchstich:** Zertifikat, Hostnamen, Eingang, Keycloak, einfacher Login und API-Aufruf. Messung von Zeit und Speicher. Vorerst genügt der Test auf dem Entwicklungsrechner; macOS und Windows folgen manuell mit `demo/platform-test/`.
 2. **Library** mit allen Fehlerfällen und fremder Anwendung.
 3. **BFF und Bestell-API**, parallel dazu der **Client**.
 4. **Gesamtsystem:** Startbefehl, Anleitung, sieben Schritte automatisch.

@@ -10,7 +10,7 @@
 #   - Nur Abhängigkeiten und Versionen aus plan.md. Fehlt eine oder greift eine Schutzregel: melden, nicht lockern.
 #   - Zertifikatsprüfung und CSRF-Schutz nie abschalten, auch nicht in Tests.
 #   - Keine Tokens, Codes, Cookies, Session-IDs oder Passwörter in Logs, Fehlern oder Testausgaben.
-#   - Sicherheitsrelevante Stellen mit deutschem Kommentar, der den Grund nennt (NFR-019).
+#   - Sicherheitsrelevante Stellen mit englischem Kommentar, der den Grund nennt (NFR-019).
 #   - Java-Paket de.devcafe.*, nicht veröffentlicht. Problem Details nach RFC 9457 für Fehler.
 #   - Rechner mit rund 8 GB RAM: Java-Tests und vollständiges Demosystem nie gleichzeitig, höchstens zwei Builds parallel.
 #   - Nichts an Hosts-Datei oder Zertifikatsspeicher des Rechners ändern; das macht ein Mensch.
@@ -25,7 +25,7 @@ tasks:
     title: Maven-Projekt mit fixierten Versionen und leeren Modulen anlegen
     req: [NFR-017]
     depends_on: []
-    owns: ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**", ".gitignore", "token-handler/**", "token-handler-beispiel/**", "bff/**", "bestell-api/**"]
+    owns: ["pom.xml", "mvnw", "mvnw.cmd", ".mvn/**", ".gitignore", "token-handler/**", "token-handler-example/**", "bff/**", "order-api/**"]
     model_hint: sonnet
     status: done
     gate: "./mvnw -B verify"
@@ -33,7 +33,7 @@ tasks:
       Wrapper mit Maven 3.10.3 und Prüfsumme. Spring Boot 4.2.1 und Spring Cloud 2026.0.1 als BOM, release 21. Alle vier Module
       mit vollständigen POMs, damit spätere Wellen die POMs kaum anfassen; token-handler stellt seine Testklassen als Test-JAR bereit.
       Enforcer: Konvergenz, keine Snapshots, keine Bereiche, nur Maven Central. CycloneDX-SBOM je Modul. .gitignore um target/,
-      Angular-Ausgaben und demo/.lokal/ ergänzen. Benötigt Netzwerk für Maven Central.
+      Angular-Ausgaben und demo/.local/ ergänzen. Benötigt Netzwerk für Maven Central.
 
   - id: T-019
     wave: 0
@@ -47,7 +47,7 @@ tasks:
     notes: >-
       Teile einzeln aufrufbar: java, client, scan, e2e; ohne Angabe java, client und scan. Noch fehlende Teile melden sich deutlich
       als "nicht vorhanden", nie als bestanden. Scan: osv-scanner 2.8.0 auf SBOMs, Lockfiles und Images, Gitleaks wie in
-      tools/praesentation; Abbruch ab Stufe "hoch". Ausnahmen nur in einer Datei mit Begründung und Ablaufdatum; abgelaufene
+      tools/presentation; Abbruch ab Stufe "hoch". Ausnahmen nur in einer Datei mit Begründung und Ablaufdatum; abgelaufene
       schlagen fehl. Negativtest mit einer bekannt verwundbaren SBOM. Vorher Herausgeber und Digest des Scanner-Images prüfen
       und Freigabe für den Download einholen. Der Scanner sendet Paketnamen und Versionen an osv.dev.
 
@@ -61,7 +61,7 @@ tasks:
     status: todo
     gate: "demo/pruefungen/setup.sh"
     notes: >-
-      demo.sh setup erzeugt in einem Container nach demo/.lokal/: Zertifizierungsstelle mit kritischen Name Constraints nur für die
+      demo.sh setup erzeugt in einem Container nach demo/.local/: Zertifizierungsstelle mit kritischen Name Constraints nur für die
       Demo-Hostnamen, Serverzertifikat (höchstens 90 Tage), Truststore für Java, Client-Secret, Admin-Passwort. Schlüssel der
       Zertifizierungsstelle danach löschen, Dateien nur für den Benutzer lesbar. Prüfen: anderer Name wird nicht akzeptiert.
       Hosts-Eintrag, Port 443 und Zertifikat prüfen und Ursache mit Abhilfe nennen; in WSL2 zusätzlich die Hosts-Datei von Windows.
@@ -89,10 +89,10 @@ tasks:
     title: Login und einen API-Aufruf durchgängig zum Laufen bringen
     req: [REQ-025, REQ-032, REQ-037]
     depends_on: [T-021]
-    owns: ["bff/**", "bestell-api/**", "demo/compose.yaml", "demo/images/**", "demo/eingang/**", "demo/pruefungen/**"]
+    owns: ["bff/**", "order-api/**", "demo/compose.yaml", "demo/images/**", "demo/eingang/**", "demo/pruefungen/**"]
     model_hint: sonnet
     status: todo
-    gate: "./mvnw -B -pl bff,bestell-api -am verify && demo/pruefungen/durchstich.sh"
+    gate: "./mvnw -B -pl bff,order-api -am verify && demo/pruefungen/durchstich.sh"
     notes: >-
       Bewusst klein: Bordmittel von Spring Security im BFF, eine feste Route, schlichte Testseite statt Angular. Zeigen, dass der
       Aussteller über denselben Namen in Browser und Containern stimmt, der Truststore greift und das Login-Cookie mit
@@ -111,7 +111,7 @@ tasks:
       Startzeit und Speicher auf dem Entwicklungsrechner messen und eintragen. Anleitung für Einrichtung und Rückbau je Plattform,
       auch für Browser mit eigenem Zertifikatsspeicher; Zweck jedes Schritts mit Administratorrechten nennen.
       Für den Durchstich genügt vorerst ein erfolgreicher Test auf dem Entwicklungsrechner (Entscheidung 5). macOS und Windows
-      prüft ein Mensch später mit demo/plattformtest/; das blockiert Welle 1 nicht, bleibt aber in abnahme.md offen. Schlägt
+      prüft ein Mensch später mit demo/platform-test/; das blockiert Welle 1 nicht, bleibt aber in abnahme.md offen. Schlägt
       dort etwas fehl, ADR 0003 neu bewerten. Werden 120 s oder 4 GB verfehlt, ADR 0004 neu bewerten.
 
   # Welle 1: Grundlagen (parallel)
@@ -142,17 +142,17 @@ tasks:
       Hilfsmittel für die genannten REQs, die Prüfungen selbst folgen in T-030 bis T-032. HttpsServer des JDK mit beim Test
       erzeugtem Zertifikat, signierte ID Tokens mit der vorhandenen JOSE-Bibliothek. Endpunkte: Discovery, Schlüssel, Authorize,
       Token, Revocation. Steuerbar: Laufzeit, Rotation, Ablehnung, Hängen, Abbruch; zählt Refresh- und Widerrufsaufrufe.
-      Prüft PKCE und Client-Nachweis. Wird über das Test-JAR auch von token-handler-beispiel und bff genutzt.
+      Prüft PKCE und Client-Nachweis. Wird über das Test-JAR auch von token-handler-example und bff genutzt.
 
   - id: T-026
     wave: 1
     title: Bestell-API als Resource Server fertigstellen
     req: [REQ-037]
     depends_on: [T-023]
-    owns: ["bestell-api/**"]
+    owns: ["order-api/**"]
     model_hint: sonnet
     status: todo
-    gate: "./mvnw -B -pl bestell-api verify"
+    gate: "./mvnw -B -pl order-api verify"
     notes: >-
       GET /api/bestellungen mit festen, erfundenen Daten. Aussteller, Signatur, Ablauf und Empfänger prüfen. Je ein Test für
       fehlendes, abgelaufenes, manipuliertes und für andere Empfänger ausgestelltes Token. Alles Übrige ist gesperrt.
@@ -167,7 +167,7 @@ tasks:
     status: todo
     gate: "pnpm -C client gate"
     notes: >-
-      Angular 22.3, TypeScript 6.0.3, pnpm-Regeln aus tools/praesentation übernehmen; jedes Installationsskript einzeln entscheiden.
+      Angular 22.3, TypeScript 6.0.3, pnpm-Regeln aus tools/presentation übernehmen; jedes Installationsskript einzeln entscheiden.
       Header X-CSRF nur für eigene Pfade. Kein automatischer Login, nichts im Browser-Speicher, keine externen Ressourcen.
       Ausgabe muss ohne unsafe-inline für Skripte laufen (Einbettung von kritischem CSS prüfen). Skript gate: Typprüfung, Tests,
       Build, Audit. Größe des ersten Ladens als Ausgangswert berichten und Budget festlegen. SBOM für den Client.
@@ -263,7 +263,7 @@ tasks:
     title: Library in fremder Anwendung nachweisen und dokumentieren
     req: [REQ-046, REQ-047, NFR-020]
     depends_on: [T-032, T-033]
-    owns: ["token-handler-beispiel/**", "token-handler/README.md", "token-handler/src/test/java/de/devcafe/tokenhandler/architektur/**"]
+    owns: ["token-handler-example/**", "token-handler/README.md", "token-handler/src/test/java/de/devcafe/tokenhandler/architecture/**"]
     model_hint: sonnet
     status: todo
     gate: "./mvnw -B verify"
