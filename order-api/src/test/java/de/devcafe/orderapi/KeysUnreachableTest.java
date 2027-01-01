@@ -24,23 +24,23 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** Eigener Kontext: Ohne je geladene Schlüssel darf kein Token gelten. */
+/** Own context: without keys ever loaded no token may be valid. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class SchluesselNichtErreichbarTest {
+class KeysUnreachableTest {
 
-  // Ein eben wieder freigegebener Port: Dort antwortet niemand.
-  static final String ISSUER = "http://127.0.0.1:" + freierPort() + "/realms/devcafe";
+  // A port that has just been released again: nobody answers there.
+  static final String ISSUER = "http://127.0.0.1:" + freePort() + "/realms/devcafe";
 
   @LocalServerPort int port;
 
   @DynamicPropertySource
-  static void einstellungen(DynamicPropertyRegistry registry) {
+  static void properties(DynamicPropertyRegistry registry) {
     registry.add("order-api.issuer", () -> ISSUER);
   }
 
   @Test
-  @DisplayName("REQ-037: Sind die Schlüssel nicht erreichbar, gibt es keine Daten und keine internen Details")
-  void schluesselNichtErreichbar() throws Exception {
+  @DisplayName("REQ-037: If the keys are unreachable, there is no data and no internal details")
+  void keysUnreachable() throws Exception {
     var claims = new JWTClaimsSet.Builder()
         .issuer(ISSUER)
         .audience("order-api")
@@ -48,18 +48,18 @@ class SchluesselNichtErreichbarTest {
         .build();
     var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(), claims);
     jwt.sign(new RSASSASigner(new RSAKeyGenerator(2048).generate()));
-    var anfrage = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/bestellungen"))
+    var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/bestellungen"))
         .header("Authorization", "Bearer " + jwt.serialize())
         .build();
 
-    var antwort = HttpClient.newHttpClient().send(anfrage, HttpResponse.BodyHandlers.ofString());
+    var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
 
-    // Ein Fehler des Servers, nicht des Tokens.
-    assertThat(antwort.statusCode()).isEqualTo(500);
-    assertThat(antwort.body()).doesNotContain("B-1001", "Exception", "certs", "realms", "Connection");
+    // An error of the server, not of the token.
+    assertThat(response.statusCode()).isEqualTo(500);
+    assertThat(response.body()).doesNotContain("B-1001", "Exception", "certs", "realms", "Connection");
   }
 
-  private static int freierPort() {
+  private static int freePort() {
     try (var socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       return socket.getLocalPort();
     } catch (IOException e) {

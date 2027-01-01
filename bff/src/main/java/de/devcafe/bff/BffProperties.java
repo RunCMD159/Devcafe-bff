@@ -7,21 +7,21 @@ import java.nio.file.Path;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Einstellungen des BFF. Das Client-Secret steht nur als Datei bereit, nie in Umgebung oder Konfiguration (NFR-012);
- * deshalb enthält auch dieser Datensatz nur den Pfad.
+ * Properties of the BFF. The client secret is available only as a file, never in the environment or configuration
+ * (NFR-012); therefore this record contains only the path as well.
  */
 @ConfigurationProperties("bff")
-record BffEinstellungen(String issuer, Path clientSecretDatei, URI bestellApi, String clientId, String redirectUri) {
+record BffProperties(String issuer, Path clientSecretFile, URI orderApi, String clientId, String redirectUri) {
 
   String clientSecret() {
     try {
-      var secret = Files.readString(clientSecretDatei).strip();
+      var secret = Files.readString(clientSecretFile).strip();
       if (!secret.isEmpty()) {
         return secret;
       }
     } catch (IOException e) {
-      throw new IllegalStateException("bff.client-secret-datei ist nicht lesbar.");
+      throw new IllegalStateException("bff.client-secret-file is not readable.");
     }
-    throw new IllegalStateException("bff.client-secret-datei ist leer.");
+    throw new IllegalStateException("bff.client-secret-file is empty.");
   }
 }

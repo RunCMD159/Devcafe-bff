@@ -165,13 +165,13 @@ eingang() {
   ohne_text "NFR-015: CSP ohne unsafe-inline und unsafe-eval" "$(kopf "$k" content-security-policy)" "unsafe"
   falsch "NFR-015: kein Skript und kein Stil in der Seite" grep -qE '<script[^>]*>[^<]|<style|style=| on[a-z]+=' "$W/seite.html"
   gleich "REQ-050: Skript der Testseite" "$(web -o /dev/null -w '%{http_code} %{content_type}' $APP/app.js)" "200 text/javascript"
-  for p in /intern/bereit /actuator /actuator/health /login /oauth2/authorization/keycloak /logout /api /bff /index.html /error \
-    '/api//bestellungen' '/api/x/../bestellungen' '/api/%62estellungen' '/api/bestellungen;x=1' '/api/..%2fintern/bereit' \
-    '/bff/%6cogin' '/bff/../intern/bereit' '/bff/login;jsessionid=1' '/api/%2e%2e/intern/bereit'; do
+  for p in /internal/ready /actuator /actuator/health /login /oauth2/authorization/keycloak /logout /api /bff /index.html /error \
+    '/api//bestellungen' '/api/x/../bestellungen' '/api/%62estellungen' '/api/bestellungen;x=1' '/api/..%2finternal/ready' \
+    '/bff/%6cogin' '/bff/../internal/ready' '/bff/login;jsessionid=1' '/api/%2e%2e/internal/ready'; do
     case "$(status "$APP$p")" in 404 | 401) ;; *) offen="$offen $p" ;; esac
   done
   gleich "REQ-035: nichts außer Testseite, /bff/ und /api/ ist erreichbar" "$offen" ""
-  gleich "REQ-035: interner Pfad ergibt 404" "$(status $APP/intern/bereit)" 404
+  gleich "REQ-035: interner Pfad ergibt 404" "$(status $APP/internal/ready)" 404
   gleich "REQ-035: kodierter Pfad ergibt 404" "$(status $APP/api/%62estellungen)" 404
   web -D "$k" -o /dev/null -H 'X-CSRF: 1' $APP/api/bestellungen
   for p in strict-transport-security x-content-type-options cache-control referrer-policy content-security-policy; do
@@ -359,7 +359,7 @@ geheimnisse() {
   falsch "NFR-016: kein Token in den Logs" grep -qE 'eyJ[A-Za-z0-9_-]{10,}\.' "$W/logs"
   falsch "NFR-012: kein von Spring erzeugtes Passwort" grep -qi 'generated security password' "$W/logs"
   wahr "NFR-016: abgewiesener CSRF-Header steht im Log" grep -q 'ohne gültigen Header X-CSRF' "$W/logs"
-  wahr "NFR-016: fehlgeschlagener Login steht im Log" grep -q 'Login fehlgeschlagen' "$W/logs"
+  wahr "NFR-016: fehlgeschlagener Login steht im Log" grep -q 'Login failed' "$W/logs"
 }
 
 # ---------- Was bei der Bestell-API wirklich ankommt ----------
@@ -429,7 +429,7 @@ ENDE
   gleich "NFR-013: ohne passenden Truststore scheitert der Login am BFF" "$(cat "$d/status" 2>/dev/null)" 400
   gleich "NFR-013: und es entsteht keine Session" "$(cat "$d/session-cookie" 2>/dev/null)" ""
   wahr "NFR-013: Ursache ist die Zertifikatsprüfung" \
-    grep -qE 'Login fehlgeschlagen: .*\((SunCertPathBuilderException|SSLHandshakeException)\)' <<<"$(docker logs "$(dienst_id bff)" 2>&1)"
+    grep -qE 'Login failed: .*\((SunCertPathBuilderException|SSLHandshakeException)\)' <<<"$(docker logs "$(dienst_id bff)" 2>&1)"
   aus=$(direkt gueltig)
   falsch "NFR-013: die Bestell-API kann ohne Truststore keine Schlüssel laden" test "$aus" = 200
   wahr "NFR-013: auch dort an der Zertifikatsprüfung" grep -q 'PKIX path building failed' <<<"$(docker logs "$(dienst_id order-api)" 2>&1)"

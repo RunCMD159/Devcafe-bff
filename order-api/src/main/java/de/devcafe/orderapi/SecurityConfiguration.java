@@ -31,116 +31,116 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Die Bestell-API nimmt nur Access Tokens an, die für sie ausgestellt sind (REQ-037). */
+/** The order API accepts only access tokens that were issued for it (REQ-037). */
 @Configuration
-class SicherheitsKonfiguration {
+class SecurityConfiguration {
 
-  static final String EMPFAENGER = "order-api";
+  static final String AUDIENCE = "order-api";
 
-  // Nennt die Einstellung, nie ihren Wert: Er kann Zugangsdaten enthalten.
-  static final String AUSSTELLER_UNGUELTIG =
-      "order-api.issuer muss eine https-Adresse ohne Benutzerangabe sein (http nur für 127.0.0.1, ::1 oder localhost).";
+  // Names the property, never its value: it can contain credentials.
+  static final String INVALID_ISSUER =
+      "order-api.issuer must be an https address without user info (http only for 127.0.0.1, ::1 or localhost).";
 
-  // Schreibweisen, wie URI.getHost sie liefert.
-  private static final Set<String> EIGENER_RECHNER = Set.of("127.0.0.1", "[::1]", "localhost");
+  // Spellings as URI.getHost delivers them.
+  private static final Set<String> LOCAL_HOSTS = Set.of("127.0.0.1", "[::1]", "localhost");
 
-  private static final String METADATEN_FILTER = "metadaten";
+  private static final String METADATA_FILTER = "metadata";
 
   @Bean
   JwtDecoder jwtDecoder(@Value("${order-api.issuer}") String issuer) {
-    pruefeAussteller(issuer);
-    // Feste Adresse der Schlüssel statt Discovery: Die API startet, ohne den Identity Server zu erreichen.
-    // Geladen wird erst beim ersten Token; der Aussteller wird trotzdem bei jedem Token geprüft.
+    validateIssuer(issuer);
+    // Fixed address of the keys instead of discovery: the API starts without reaching the identity server. They are
+    // only loaded at the first token; the issuer is still checked for every token.
     var decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/protocol/openid-connect/certs").build();
-    // Ohne Toleranz beim Ablauf: Der Standard (60 Sekunden) würde die Laufzeit von 60 Sekunden verdoppeln. Alle
-    // Container nutzen dieselbe Uhr des Rechners.
-    var zeit = new JwtTimestampValidator(Duration.ZERO);
-    zeit.setAllowEmptyExpiryClaim(false);
-    // Der Empfänger verhindert, dass ein Token für einen anderen Dienst hier gilt.
-    var empfaenger = new JwtClaimValidator<List<String>>("aud", aud -> aud != null && aud.contains(EMPFAENGER));
-    decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<Jwt>(zeit, new JwtIssuerValidator(issuer), empfaenger));
+    // Without tolerance at expiry: the default (60 seconds) would double the lifetime of 60 seconds. All containers use
+    // the same clock of the machine.
+    var time = new JwtTimestampValidator(Duration.ZERO);
+    time.setAllowEmptyExpiryClaim(false);
+    // The audience prevents a token for another service from being valid here.
+    var audience = new JwtClaimValidator<List<String>>("aud", aud -> aud != null && aud.contains(AUDIENCE));
+    decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<Jwt>(time, new JwtIssuerValidator(issuer), audience));
     return decoder;
   }
 
-  /** Über diese Adresse kommen die Signaturschlüssel: Ungeschützt ließen sie sich unterwegs austauschen. */
-  private static void pruefeAussteller(String issuer) {
-    URI adresse;
+  /** The signature keys come through this address: unprotected they could be exchanged on the way. */
+  private static void validateIssuer(String issuer) {
+    URI address;
     try {
-      adresse = new URI(issuer);
-    } catch (URISyntaxException fehler) {
-      // Ohne Ursache: Ihre Meldung enthält den Wert.
-      throw new IllegalStateException(AUSSTELLER_UNGUELTIG);
+      address = new URI(issuer);
+    } catch (URISyntaxException error) {
+      // Without cause: its message contains the value.
+      throw new IllegalStateException(INVALID_ISSUER);
     }
-    var rechner = adresse.getHost();
-    var geschuetzt = "https".equalsIgnoreCase(adresse.getScheme())
-        || "http".equalsIgnoreCase(adresse.getScheme()) && rechner != null && EIGENER_RECHNER.contains(rechner);
-    if (!geschuetzt || rechner == null || adresse.getRawUserInfo() != null) {
-      throw new IllegalStateException(AUSSTELLER_UNGUELTIG);
+    var host = address.getHost();
+    var guarded = "https".equalsIgnoreCase(address.getScheme())
+        || "http".equalsIgnoreCase(address.getScheme()) && host != null && LOCAL_HOSTS.contains(host);
+    if (!guarded || host == null || address.getRawUserInfo() != null) {
+      throw new IllegalStateException(INVALID_ISSUER);
     }
   }
 
   @Bean
-  SecurityFilterChain filterKette(HttpSecurity http) throws Exception {
+  SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     return http
         .authorizeHttpRequests(a -> a
-            // Nur die interne Weiterleitung nach einem Fehler; ein Aufruf von /error von außen bleibt gesperrt.
+            // Only the internal forward after an error; a call of /error from outside stays blocked.
             .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-            // Nur die Bereitschaft für den Container; der Eingang leitet diesen Pfad nicht weiter.
-            .requestMatchers(HttpMethod.GET, "/intern/bereit").permitAll()
+            // Only the readiness for the container; the gateway does not forward this path.
+            .requestMatchers(HttpMethod.GET, "/internal/ready").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/bestellungen").authenticated()
-            // Gesperrt, solange nicht ausdrücklich erlaubt: Ein neuer Endpunkt ist nicht versehentlich erreichbar.
+            // Blocked unless explicitly permitted: a new endpoint is not reachable by accident.
             .anyRequest().denyAll())
-        // Sonst beantwortet Spring POST /logout selbst, mit 302 und noch vor der Prüfung des Tokens.
+        // Otherwise Spring answers POST /logout itself, with 302 and even before the token is checked.
         .logout(l -> l.disable())
-        .addFilterBefore(ohneMetadaten(), LogoutFilter.class)
+        .addFilterBefore(withoutMetadata(), LogoutFilter.class)
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())
-            .authenticationEntryPoint((anfrage, antwort, fehler) -> abgelehnt(anfrage, antwort))
-            .withObjectPostProcessor(benannt()))
-        // Der CSRF-Schutz bleibt eingeschaltet. Er greift nur ohne Bearer-Token, also bei einer Anfrage ohne
-        // Anmeldung: Dafür ist 401 die richtige Antwort, nicht 403 (REQ-037).
-        // Mit gültigem Token landet hier nur ein gesperrter Pfad. Die Antwort ist 404 wie beim BFF: 401 würde das
-        // Token zu Unrecht ablehnen, 403 nach einer fehlenden Berechtigung klingen, die es hier nicht gibt.
-        .exceptionHandling(e -> e.accessDeniedHandler((anfrage, antwort, fehler) -> {
-          if (anfrage.getUserPrincipal() == null) {
-            abgelehnt(anfrage, antwort);
+            .authenticationEntryPoint((request, response, error) -> rejected(request, response))
+            .withObjectPostProcessor(named()))
+        // The CSRF protection stays switched on. It only applies without a bearer token, that is for a request without
+        // authentication: for that 401 is the right answer, not 403 (REQ-037). With a valid token only a blocked path
+        // arrives here. The response is 404 as with the BFF: 401 would wrongly reject the token, 403 would sound like a
+        // missing permission, which does not exist here.
+        .exceptionHandling(e -> e.accessDeniedHandler((request, response, error) -> {
+          if (request.getUserPrincipal() == null) {
+            rejected(request, response);
           } else {
-            problem(antwort, HttpStatus.NOT_FOUND);
+            problem(response, HttpStatus.NOT_FOUND);
           }
         }))
         .build();
   }
 
-  // Ein fester Name für den Metadaten-Filter, damit ohneMetadaten() ihn ansprechen kann.
-  private static ObjectPostProcessor<OAuth2ProtectedResourceMetadataFilter> benannt() {
+  // A fixed name for the metadata filter, so that withoutMetadata() can address it.
+  private static ObjectPostProcessor<OAuth2ProtectedResourceMetadataFilter> named() {
     return new ObjectPostProcessor<>() {
       @Override
       public <O extends OAuth2ProtectedResourceMetadataFilter> O postProcess(O filter) {
-        filter.setBeanName(METADATEN_FILTER);
+        filter.setBeanName(METADATA_FILTER);
         return filter;
       }
     };
   }
 
-  // Spring Security veröffentlicht sonst ohne Token Angaben unter /.well-known/oauth-protected-resource und bietet
-  // dafür keinen Schalter. Als "schon gelaufen" markiert, überspringt sich dieser Filter; es gilt die Regel oben.
-  private static Filter ohneMetadaten() {
-    var erledigt = METADATEN_FILTER + OncePerRequestFilter.ALREADY_FILTERED_SUFFIX;
-    return (anfrage, antwort, kette) -> {
-      anfrage.setAttribute(erledigt, Boolean.TRUE);
-      kette.doFilter(anfrage, antwort);
+  // Spring Security otherwise publishes metadata under /.well-known/oauth-protected-resource without a token and offers
+  // no switch for it. Marked as "already run", this filter skips itself; the rule above applies.
+  private static Filter withoutMetadata() {
+    var done = METADATA_FILTER + OncePerRequestFilter.ALREADY_FILTERED_SUFFIX;
+    return (request, response, chain) -> {
+      request.setAttribute(done, Boolean.TRUE);
+      chain.doFilter(request, response);
     };
   }
 
-  private static void abgelehnt(HttpServletRequest anfrage, HttpServletResponse antwort) throws IOException {
-    antwort.setHeader("WWW-Authenticate", "Bearer");
-    problem(antwort, HttpStatus.UNAUTHORIZED);
+  private static void rejected(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    response.setHeader("WWW-Authenticate", "Bearer");
+    problem(response, HttpStatus.UNAUTHORIZED);
   }
 
-  // Ohne Gründe: Meldungen zur Prüfung des Tokens sind interne Details (RFC 9457).
-  private static void problem(HttpServletResponse antwort, HttpStatus status) throws IOException {
-    antwort.setStatus(status.value());
-    antwort.setContentType("application/problem+json");
-    antwort.getWriter().write("{\"title\":\"%s\",\"status\":%d}".formatted(status.getReasonPhrase(), status.value()));
+  // Without reasons: messages about the check of the token are internal details (RFC 9457).
+  private static void problem(HttpServletResponse response, HttpStatus status) throws IOException {
+    response.setStatus(status.value());
+    response.setContentType("application/problem+json");
+    response.getWriter().write("{\"title\":\"%s\",\"status\":%d}".formatted(status.getReasonPhrase(), status.value()));
   }
 }

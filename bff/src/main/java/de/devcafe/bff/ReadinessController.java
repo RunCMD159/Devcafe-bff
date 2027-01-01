@@ -5,13 +5,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Bereitschaft für die Prüfung des Containers; von außen nicht erreichbar. */
+/** Readiness for the check of the container; not reachable from outside. */
 @RestController
-class BereitController {
+class ReadinessController {
 
-  @GetMapping("/intern/bereit")
+  @GetMapping("/internal/ready")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void bereit() {
-    // Antwortet, sobald der Server Anfragen annimmt.
+  void ready() {
+    // Answers as soon as the server accepts requests.
   }
 }

@@ -26,7 +26,7 @@ x-java: &java
 
 # Bereit, sobald der Server antwortet. Ohne Actuator: ein eigener, von außen nicht erreichbarer Pfad.
 x-bereit: &bereit
-  test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:8080/intern/bereit"]
+  test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:8080/internal/ready"]
   interval: 2s
   timeout: 5s
   retries: 30

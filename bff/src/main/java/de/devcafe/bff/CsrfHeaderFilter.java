@@ -10,12 +10,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Schutz vor CSRF durch den Pflicht-Header {@code X-CSRF: 1} (REQ-034), anstelle des Token-Verfahrens von Spring.
+ * Protection against CSRF through the mandatory header {@code X-CSRF: 1} (REQ-034), instead of the Spring token method.
  *
- * <p>Warum das schützt: Eine fremde Seite, auch auf einer Nachbar-Subdomain, kann diesen Header nur nach einem
- * CORS-Preflight senden, und das BFF gibt nie eine CORS-Freigabe. SameSite allein genügt nicht, weil Subdomains
- * dieselbe Site sind. Der Filter läuft nach der Anmeldeprüfung (erst 401, dann 403, dann 404) und gilt für jede
- * Anfrage außer den ausdrücklich ausgenommenen; vervollständigt wird REQ-034 mit T-031 und T-033.
+ * <p>Why this protects: a foreign page, even on a neighbouring subdomain, can send this header only after a CORS
+ * preflight, and the BFF never grants CORS permission. SameSite alone is not enough, because subdomains are the same
+ * site. The filter runs after the authentication check (first 401, then 403, then 404) and applies to every request
+ * except those explicitly excluded; REQ-034 is completed with T-031 and T-033.
  */
 class CsrfHeaderFilter extends OncePerRequestFilter {
 
@@ -23,21 +23,21 @@ class CsrfHeaderFilter extends OncePerRequestFilter {
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    // Login und Callback sind Navigationen des Browsers und tragen nie eigene Header.
+    // Login and callback are navigations of the browser and never carry custom headers.
     return "GET".equals(request.getMethod())
         && ("/bff/login".equals(request.getRequestURI()) || "/bff/callback".equals(request.getRequestURI())
-            || "/intern/bereit".equals(request.getRequestURI()));
+            || "/internal/ready".equals(request.getRequestURI()));
   }
 
   @Override
-  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain kette)
+  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
     if (!"1".equals(request.getHeader("X-CSRF"))) {
-      // Ohne Pfad und Werte: Beides bestimmt der Aufrufer (NFR-016).
-      LOG.warn("Anfrage ohne gültigen Header X-CSRF abgewiesen.");
-      Antworten.problem(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden");
+      // Without path and values: both are determined by the caller (NFR-016).
+      LOG.warn("Rejected a request without a valid X-CSRF header.");
+      ProblemResponses.problem(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden");
       return;
     }
-    kette.doFilter(request, response);
+    chain.doFilter(request, response);
   }
 }

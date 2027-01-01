@@ -19,46 +19,46 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
- * Die einzige erlaubte Weiterleitung (REQ-032). Methode, Pfad und Ziel sind fest; alles andere ergibt 404, das Access
- * Token erreicht also nie ein Ziel, das der Aufrufer bestimmt (REQ-035).
+ * The only permitted forwarding (REQ-032). Method, path and target are fixed; everything else yields 404, so the access
+ * token never reaches a target chosen by the caller (REQ-035).
  */
 @Configuration
-class BestellungenRoute {
+class OrdersRoute {
 
   @Bean
-  RouterFunction<ServerResponse> bestellungen(BffEinstellungen einstellungen, OAuth2AuthorizedClientRepository tokens) {
-    return route("bestellungen")
+  RouterFunction<ServerResponse> orders(BffProperties properties, OAuth2AuthorizedClientRepository tokens) {
+    return route("orders")
         .GET("/api/bestellungen", http())
-        .before(uri(einstellungen.bestellApi()))
-        .filter(mitAccessToken(tokens))
-        // Cookies setzt nur das BFF selbst.
-        .after((anfrage, antwort) -> {
-          antwort.headers().remove(HttpHeaders.SET_COOKIE);
-          return antwort;
+        .before(uri(properties.orderApi()))
+        .filter(withAccessToken(tokens))
+        // Only the BFF itself sets cookies.
+        .after((request, response) -> {
+          response.headers().remove(HttpHeaders.SET_COOKIE);
+          return response;
         })
         .build();
   }
 
-  private static HandlerFilterFunction<ServerResponse, ServerResponse> mitAccessToken(
+  private static HandlerFilterFunction<ServerResponse, ServerResponse> withAccessToken(
       OAuth2AuthorizedClientRepository tokens) {
-    return (anfrage, weiter) -> {
-      var anmeldung = SecurityContextHolder.getContext().getAuthentication();
-      var client = tokens.loadAuthorizedClient(SicherheitsKonfiguration.REGISTRIERUNG, anmeldung,
-          anfrage.servletRequest());
+    return (request, resume) -> {
+      var authentication = SecurityContextHolder.getContext().getAuthentication();
+      var client = tokens.loadAuthorizedClient(SecurityConfiguration.REGISTRATION, authentication,
+          request.servletRequest());
       var token = client == null ? null : client.getAccessToken();
-      // Noch ohne Refresh (folgt mit T-033): Ein abgelaufenes Token verlässt das BFF nicht.
+      // No refresh yet (follows with T-033): an expired token does not leave the BFF.
       if (token == null || token.getExpiresAt() == null || !Instant.now().isBefore(token.getExpiresAt())) {
         return ServerResponse.status(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_PROBLEM_JSON)
             .body(ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED));
       }
-      // Cookies gehören dem BFF, und ein mitgeschickter Authorization-Header darf weder ankommen noch das Token
-      // der Session ergänzen: erst entfernen, dann setzen.
-      var bereinigt = ServerRequest.from(anfrage).headers(h -> {
+      // Cookies belong to the BFF, and an Authorization header sent along must neither arrive nor supplement the token
+      // of the session: remove first, then set.
+      var sanitized = ServerRequest.from(request).headers(h -> {
         h.remove(HttpHeaders.COOKIE);
         h.remove(HttpHeaders.PROXY_AUTHORIZATION);
         h.set(HttpHeaders.AUTHORIZATION, "Bearer " + token.getTokenValue());
       }).build();
-      return weiter.handle(bereinigt);
+      return resume.handle(sanitized);
     };
   }
 }

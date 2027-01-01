@@ -10,31 +10,31 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class EinstellungenTest {
+class PropertiesTest {
 
-  @TempDir Path ordner;
+  @TempDir Path directory;
 
   @Test
-  @DisplayName("REQ-048: Ein fehlendes oder leeres Client-Secret bricht ab und nennt die Einstellung")
-  void ohneSecret() throws Exception {
-    var leer = Files.createFile(ordner.resolve("leer"));
-    for (var datei : new Path[] {ordner.resolve("fehlt"), leer}) {
-      assertThatThrownBy(() -> einstellungen(datei).clientSecret())
-          .isInstanceOf(IllegalStateException.class).hasMessageContaining("bff.client-secret-datei");
+  @DisplayName("REQ-048: A missing or empty client secret aborts and names the property")
+  void withoutSecret() throws Exception {
+    var empty = Files.createFile(directory.resolve("empty"));
+    for (var file : new Path[] {directory.resolve("missing"), empty}) {
+      assertThatThrownBy(() -> properties(file).clientSecret())
+          .isInstanceOf(IllegalStateException.class).hasMessageContaining("bff.client-secret-file");
     }
   }
 
   @Test
-  @DisplayName("REQ-048: Das Secret wird aus der Datei gelesen und erscheint nicht in toString")
-  void ausDatei() throws Exception {
-    var datei = Files.writeString(ordner.resolve("s"), "sehr-geheim\n");
+  @DisplayName("REQ-048: The secret is read from the file and does not appear in toString")
+  void fromFile() throws Exception {
+    var file = Files.writeString(directory.resolve("s"), "very-secret\n");
 
-    assertThat(einstellungen(datei).clientSecret()).isEqualTo("sehr-geheim");
-    assertThat(einstellungen(datei).toString()).doesNotContain("sehr-geheim");
+    assertThat(properties(file).clientSecret()).isEqualTo("very-secret");
+    assertThat(properties(file).toString()).doesNotContain("very-secret");
   }
 
-  private static BffEinstellungen einstellungen(Path datei) {
-    return new BffEinstellungen("https://login.example.com/realms/devcafe", datei,
+  private static BffProperties properties(Path file) {
+    return new BffProperties("https://login.example.com/realms/devcafe", file,
         URI.create("http://order-api:8080"), "bestell-bff", "https://app.example.com/bff/callback");
   }
 }

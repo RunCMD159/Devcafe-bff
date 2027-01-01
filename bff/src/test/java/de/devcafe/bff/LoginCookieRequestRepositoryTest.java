@@ -14,10 +14,10 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 
-class LoginCookieAblageTest {
+class LoginCookieRequestRepositoryTest {
 
-  private final AtomicReference<Instant> jetzt = new AtomicReference<>(Instant.parse("2026-12-30T12:00:00Z"));
-  private final Clock uhr = new Clock() {
+  private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-30T12:00:00Z"));
+  private final Clock clock = new Clock() {
     @Override
     public java.time.ZoneId getZone() {
       return ZoneOffset.UTC;
@@ -30,55 +30,55 @@ class LoginCookieAblageTest {
 
     @Override
     public Instant instant() {
-      return jetzt.get();
+      return now.get();
     }
   };
-  private final LoginCookieAblage ablage = new LoginCookieAblage(uhr, 2);
+  private final LoginCookieRequestRepository store = new LoginCookieRequestRepository(clock, 2);
 
   @Test
-  @DisplayName("REQ-027: Ein offener Login verfällt nach 10 Minuten")
-  void verfaellt() {
-    var cookie = speichere("a");
-    jetzt.set(jetzt.get().plus(Duration.ofMinutes(10)));
+  @DisplayName("REQ-027: A pending login lapses after 10 minutes")
+  void lapses() {
+    var cookie = save("a");
+    now.set(now.get().plus(Duration.ofMinutes(10)));
 
-    assertThat(entnimm(cookie, "a")).isNull();
+    assertThat(takeOne(cookie, "a")).isNull();
   }
 
   @Test
-  @DisplayName("REQ-027: Ein offener Login gilt kurz vor Ablauf noch und nur einmal")
-  void einmal() {
-    var cookie = speichere("a");
-    jetzt.set(jetzt.get().plus(Duration.ofMinutes(10)).minusSeconds(1));
+  @DisplayName("REQ-027: A pending login is still valid shortly before expiry and only once")
+  void onlyOnce() {
+    var cookie = save("a");
+    now.set(now.get().plus(Duration.ofMinutes(10)).minusSeconds(1));
 
-    assertThat(entnimm(cookie, "a")).isNotNull();
-    assertThat(entnimm(cookie, "a")).isNull();
+    assertThat(takeOne(cookie, "a")).isNotNull();
+    assertThat(takeOne(cookie, "a")).isNull();
   }
 
   @Test
-  @DisplayName("NFR-014: Die Zahl offener Logins ist begrenzt, der älteste fällt heraus")
-  void begrenzt() {
-    var a = speichere("a");
-    var b = speichere("b");
-    var c = speichere("c");
+  @DisplayName("NFR-014: The number of pending logins is limited, the oldest one is dropped")
+  void bounded() {
+    var a = save("a");
+    var b = save("b");
+    var c = save("c");
 
-    assertThat(entnimm(a, "a")).isNull();
-    assertThat(entnimm(b, "b")).isNotNull();
-    assertThat(entnimm(c, "c")).isNotNull();
+    assertThat(takeOne(a, "a")).isNull();
+    assertThat(takeOne(b, "b")).isNotNull();
+    assertThat(takeOne(c, "c")).isNotNull();
   }
 
-  private Cookie speichere(String state) {
-    var antwort = new MockHttpServletResponse();
-    var anfrage = OAuth2AuthorizationRequest.authorizationCode()
+  private Cookie save(String state) {
+    var response = new MockHttpServletResponse();
+    var request = OAuth2AuthorizationRequest.authorizationCode()
         .clientId("c").authorizationUri("https://login.example.com/auth").state(state).build();
-    ablage.saveAuthorizationRequest(anfrage, new MockHttpServletRequest(), antwort);
-    var kopf = antwort.getHeader("Set-Cookie").split(";")[0].split("=", 2);
-    return new Cookie(kopf[0], kopf[1]);
+    store.saveAuthorizationRequest(request, new MockHttpServletRequest(), response);
+    var headerValue = response.getHeader("Set-Cookie").split(";")[0].split("=", 2);
+    return new Cookie(headerValue[0], headerValue[1]);
   }
 
-  private OAuth2AuthorizationRequest entnimm(Cookie cookie, String state) {
-    var anfrage = new MockHttpServletRequest();
-    anfrage.setCookies(cookie);
-    anfrage.setParameter("state", state);
-    return ablage.removeAuthorizationRequest(anfrage, new MockHttpServletResponse());
+  private OAuth2AuthorizationRequest takeOne(Cookie cookie, String state) {
+    var request = new MockHttpServletRequest();
+    request.setCookies(cookie);
+    request.setParameter("state", state);
+    return store.removeAuthorizationRequest(request, new MockHttpServletResponse());
   }
 }

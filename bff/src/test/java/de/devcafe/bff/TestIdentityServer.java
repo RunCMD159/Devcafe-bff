@@ -26,26 +26,26 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** Kleiner Identity Server aus JDK-Server und JOSE-Bibliothek: Token-Endpunkt mit PKCE-Prüfung und Schlüssel. */
+/** Small identity server made of the JDK server and a JOSE library: token endpoint with PKCE check and keys. */
 final class TestIdentityServer {
 
-  static final String CLIENT_SECRET = "test-geheimnis-" + UUID.randomUUID();
+  static final String CLIENT_SECRET = "test-secret-" + UUID.randomUUID();
 
-  final List<String> ausgegebeneTokens = new CopyOnWriteArrayList<>();
+  final List<String> issuedTokens = new CopyOnWriteArrayList<>();
   final List<String> verifier = new CopyOnWriteArrayList<>();
   private final Map<String, String[]> codes = new ConcurrentHashMap<>();
-  private final RSAKey schluessel;
+  private final RSAKey key;
   private final HttpServer server;
 
   TestIdentityServer() {
     try {
-      schluessel = new RSAKeyGenerator(2048).keyID("test").generate();
+      key = new RSAKeyGenerator(2048).keyID("test").generate();
       server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
     server.createContext("/realms/devcafe/protocol/openid-connect/certs",
-        x -> antworte(x, 200, new JWKSet(schluessel.toPublicJWK()).toString()));
+        x -> respond(x, 200, new JWKSet(key.toPublicJWK()).toString()));
     server.createContext("/realms/devcafe/protocol/openid-connect/token", this::token);
     server.start();
   }
@@ -54,60 +54,60 @@ final class TestIdentityServer {
     return "http://127.0.0.1:" + server.getAddress().getPort() + "/realms/devcafe";
   }
 
-  /** Spielt die Anmeldung: merkt sich Challenge und Nonce der Autorisierungsanfrage zu einem neuen Code. */
-  String code(Map<String, String> anfrage) {
+  /** Plays the login: remembers challenge and nonce of the authorization request for a new code. */
+  String code(Map<String, String> request) {
     var code = "code-" + UUID.randomUUID();
-    codes.put(code, new String[] {anfrage.get("code_challenge"), anfrage.get("nonce")});
+    codes.put(code, new String[] {request.get("code_challenge"), request.get("nonce")});
     return code;
   }
 
-  void stoppe() {
+  void stop() {
     server.stop(0);
   }
 
   private void token(HttpExchange x) throws IOException {
-    var formular = parameter(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-    var erwartet = "Basic " + Base64.getEncoder()
+    var form = parameter(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+    var expected = "Basic " + Base64.getEncoder()
         .encodeToString(("bestell-bff:" + CLIENT_SECRET).getBytes(StandardCharsets.UTF_8));
-    var gemerkt = codes.remove(formular.getOrDefault("code", ""));
-    var geprueft = formular.getOrDefault("code_verifier", "");
-    if (!erwartet.equals(x.getRequestHeaders().getFirst("Authorization")) || gemerkt == null
-        || !sha256(geprueft).equals(gemerkt[0])) {
-      antworte(x, 400, "{\"error\":\"invalid_grant\"}");
+    var remembered = codes.remove(form.getOrDefault("code", ""));
+    var checked = form.getOrDefault("code_verifier", "");
+    if (!expected.equals(x.getRequestHeaders().getFirst("Authorization")) || remembered == null
+        || !sha256(checked).equals(remembered[0])) {
+      respond(x, 400, "{\"error\":\"invalid_grant\"}");
       return;
     }
-    verifier.add(geprueft);
+    verifier.add(checked);
     var access = jwt("order-api", null);
-    var id = jwt("bestell-bff", gemerkt[1]);
+    var id = jwt("bestell-bff", remembered[1]);
     var refresh = "refresh-" + UUID.randomUUID();
-    ausgegebeneTokens.addAll(List.of(access, id, refresh));
-    antworte(x, 200, "{\"token_type\":\"Bearer\",\"expires_in\":60,\"scope\":\"openid profile basic\",\"access_token\":\""
+    issuedTokens.addAll(List.of(access, id, refresh));
+    respond(x, 200, "{\"token_type\":\"Bearer\",\"expires_in\":60,\"scope\":\"openid profile basic\",\"access_token\":\""
         + access + "\",\"id_token\":\"" + id + "\",\"refresh_token\":\"" + refresh + "\"}");
   }
 
-  private String jwt(String empfaenger, String nonce) {
+  private String jwt(String audience, String nonce) {
     try {
-      var claims = new JWTClaimsSet.Builder().issuer(issuer()).audience(empfaenger).subject("anna")
+      var claims = new JWTClaimsSet.Builder().issuer(issuer()).audience(audience).subject("anna")
           .issueTime(new Date()).expirationTime(Date.from(Instant.now().plusSeconds(60))).jwtID(UUID.randomUUID().toString());
       if (nonce != null) {
         claims.claim("nonce", nonce);
       }
       var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(), claims.build());
-      jwt.sign(new RSASSASigner(schluessel));
+      jwt.sign(new RSASSASigner(key));
       return jwt.serialize();
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
   }
 
-  static Map<String, String> parameter(String abfrage) {
-    var ergebnis = new HashMap<String, String>();
-    for (var paar : abfrage.split("&")) {
-      var teile = paar.split("=", 2);
-      ergebnis.put(URLDecoder.decode(teile[0], StandardCharsets.UTF_8),
-          teile.length > 1 ? URLDecoder.decode(teile[1], StandardCharsets.UTF_8) : "");
+  static Map<String, String> parameter(String query) {
+    var result = new HashMap<String, String>();
+    for (var pair : query.split("&")) {
+      var parts = pair.split("=", 2);
+      result.put(URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+          parts.length > 1 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "");
     }
-    return ergebnis;
+    return result;
   }
 
   private static String sha256(String text) {
@@ -119,11 +119,11 @@ final class TestIdentityServer {
     }
   }
 
-  static void antworte(HttpExchange x, int status, String json) throws IOException {
-    var daten = json.getBytes(StandardCharsets.UTF_8);
+  static void respond(HttpExchange x, int status, String json) throws IOException {
+    var data = json.getBytes(StandardCharsets.UTF_8);
     x.getResponseHeaders().set("Content-Type", "application/json");
-    x.sendResponseHeaders(status, daten.length);
-    x.getResponseBody().write(daten);
+    x.sendResponseHeaders(status, data.length);
+    x.getResponseBody().write(data);
     x.close();
   }
 }

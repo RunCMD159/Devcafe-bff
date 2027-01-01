@@ -37,247 +37,247 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** Die Bestell-API gegen einen kleinen Aussteller aus JDK-Server und JOSE-Bibliothek, ohne Keycloak. */
+/** The order API against a small issuer made of the JDK server and a JOSE library, without Keycloak. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class ZugriffTest {
+class AccessTest {
 
-  static final RSAKey SCHLUESSEL = schluessel();
-  static final RSAKey FREMDER_SCHLUESSEL = schluessel();
-  static final HttpServer AUSSTELLER = aussteller();
-  static final String ISSUER = "http://127.0.0.1:" + AUSSTELLER.getAddress().getPort() + "/realms/devcafe";
+  static final RSAKey KEY = key();
+  static final RSAKey FOREIGN_KEY = key();
+  static final HttpServer ISSUER_ID = issuer();
+  static final String ISSUER = "http://127.0.0.1:" + ISSUER_ID.getAddress().getPort() + "/realms/devcafe";
 
   @LocalServerPort int port;
 
   private final HttpClient http = HttpClient.newHttpClient();
 
   @DynamicPropertySource
-  static void einstellungen(DynamicPropertyRegistry registry) {
+  static void properties(DynamicPropertyRegistry registry) {
     registry.add("order-api.issuer", () -> ISSUER);
   }
 
   @AfterAll
-  static void stoppe() {
-    AUSSTELLER.stop(0);
+  static void stop() {
+    ISSUER_ID.stop(0);
   }
 
   @Test
-  @DisplayName("REQ-032: Ein gültiges Access Token liefert die Bestellungen")
-  void gueltig() throws Exception {
-    var antwort = hole(token(SCHLUESSEL, c -> {}));
-    assertThat(antwort.statusCode()).isEqualTo(200);
-    assertThat(antwort.body()).contains("\"nummer\"", "B-1001");
+  @DisplayName("REQ-032: A valid access token delivers the orders")
+  void valid() throws Exception {
+    var response = fetch(token(KEY, c -> {}));
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.body()).contains("\"nummer\"", "B-1001");
   }
 
   @Test
-  @DisplayName("REQ-037: Ohne Token lautet die Antwort 401 als Problem Details")
-  void ohneToken() throws Exception {
-    var antwort = hole(null);
-    abgelehnt(antwort);
-    assertThat(antwort.headers().firstValue("Content-Type")).hasValueSatisfying(t -> assertThat(t).startsWith("application/problem+json"));
-    assertThat(antwort.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
+  @DisplayName("REQ-037: Without a token the response is 401 as problem details")
+  void withoutToken() throws Exception {
+    var response = fetch(null);
+    rejected(response);
+    assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(t -> assertThat(t).startsWith("application/problem+json"));
+    assertThat(response.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
   }
 
   @Test
-  @DisplayName("REQ-037: Ein seit 2 Sekunden abgelaufenes Token wird abgelehnt, ohne Toleranz")
-  void abgelaufen() throws Exception {
-    var antwort = hole(token(SCHLUESSEL, c -> c.expirationTime(Date.from(Instant.now().minusSeconds(2)))));
-    abgelehnt(antwort);
-    assertThat(antwort.body()).doesNotContainIgnoringCase("expired");
+  @DisplayName("REQ-037: A token expired 2 seconds ago is rejected, without tolerance")
+  void expired() throws Exception {
+    var response = fetch(token(KEY, c -> c.expirationTime(Date.from(Instant.now().minusSeconds(2)))));
+    rejected(response);
+    assertThat(response.body()).doesNotContainIgnoringCase("expired");
   }
 
   @Test
-  @DisplayName("REQ-037: Ein Token ohne Ablaufzeit wird abgelehnt")
-  void ohneAblauf() throws Exception {
-    abgelehnt(hole(token(SCHLUESSEL, c -> c.expirationTime(null))));
+  @DisplayName("REQ-037: A token without expiry time is rejected")
+  void withoutExpiry() throws Exception {
+    rejected(fetch(token(KEY, c -> c.expirationTime(null))));
   }
 
   @Test
-  @DisplayName("REQ-037: Ein manipuliertes Token wird abgelehnt")
-  void manipuliert() throws Exception {
-    var teile = token(SCHLUESSEL, c -> {}).split("\\.");
-    var inhalt = token(SCHLUESSEL, c -> c.subject("jemand-anderes")).split("\\.")[1];
-    abgelehnt(hole(teile[0] + "." + inhalt + "." + teile[2]));
-    abgelehnt(hole("kein.gueltiges.token"));
+  @DisplayName("REQ-037: A tampered token is rejected")
+  void tamperedToken() throws Exception {
+    var parts = token(KEY, c -> {}).split("\\.");
+    var content = token(KEY, c -> c.subject("somebody-else")).split("\\.")[1];
+    rejected(fetch(parts[0] + "." + content + "." + parts[2]));
+    rejected(fetch("not.a.valid.token"));
   }
 
   @Test
-  @DisplayName("REQ-037: Ein mit fremdem Schlüssel signiertes Token wird abgelehnt")
-  void fremderSchluessel() throws Exception {
-    abgelehnt(hole(token(FREMDER_SCHLUESSEL, c -> {})));
+  @DisplayName("REQ-037: A token signed with a foreign key is rejected")
+  void foreignKey() throws Exception {
+    rejected(fetch(token(FOREIGN_KEY, c -> {})));
   }
 
   @Test
-  @DisplayName("REQ-037: Ein Token für einen anderen Empfänger wird abgelehnt")
-  void andererEmpfaenger() throws Exception {
-    abgelehnt(hole(token(SCHLUESSEL, c -> c.audience("bestell-bff"))));
-    abgelehnt(hole(token(SCHLUESSEL, c -> c.claim("aud", null))));
+  @DisplayName("REQ-037: A token for another audience is rejected")
+  void otherAudience() throws Exception {
+    rejected(fetch(token(KEY, c -> c.audience("bestell-bff"))));
+    rejected(fetch(token(KEY, c -> c.claim("aud", null))));
   }
 
   @Test
-  @DisplayName("REQ-037: Ein Token eines anderen Ausstellers wird abgelehnt")
-  void andererAussteller() throws Exception {
-    abgelehnt(hole(token(SCHLUESSEL, c -> c.issuer("https://boese.example/realms/devcafe"))));
+  @DisplayName("REQ-037: A token of another issuer is rejected")
+  void otherIssuer() throws Exception {
+    rejected(fetch(token(KEY, c -> c.issuer("https://boese.example/realms/devcafe"))));
   }
 
   @Test
-  @DisplayName("REQ-037: Auch eine schreibende Anfrage ohne Token ergibt 401, nicht 403")
-  void schreibendOhneToken() throws Exception {
-    var anfrage = HttpRequest.newBuilder(adresse()).POST(HttpRequest.BodyPublishers.noBody()).build();
-    assertThat(http.send(anfrage, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+  @DisplayName("REQ-037: A writing request without a token also yields 401, not 403")
+  void writingWithoutToken() throws Exception {
+    var request = HttpRequest.newBuilder(address()).POST(HttpRequest.BodyPublishers.noBody()).build();
+    assertThat(http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
   }
 
   @Test
-  @DisplayName("REQ-037: Ein unsigniertes Token (alg none) wird abgelehnt")
-  void unsigniert() throws Exception {
-    abgelehnt(hole(new PlainJWT(claims(c -> {})).serialize()));
+  @DisplayName("REQ-037: An unsigned token (alg none) is rejected")
+  void unsigned() throws Exception {
+    rejected(fetch(new PlainJWT(claims(c -> {})).serialize()));
   }
 
   @Test
-  @DisplayName("REQ-037: Ein mit dem öffentlichen Schlüssel per HMAC signiertes Token wird abgelehnt")
-  void hmacMitOeffentlichemSchluessel() throws Exception {
-    var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS256).keyID(SCHLUESSEL.getKeyID()).build(), claims(c -> {}));
-    jwt.sign(new MACSigner(SCHLUESSEL.toRSAPublicKey().getEncoded()));
-    abgelehnt(hole(jwt.serialize()));
+  @DisplayName("REQ-037: A token signed with the public key via HMAC is rejected")
+  void hmacWithPublicKey() throws Exception {
+    var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS256).keyID(KEY.getKeyID()).build(), claims(c -> {}));
+    jwt.sign(new MACSigner(KEY.toRSAPublicKey().getEncoded()));
+    rejected(fetch(jwt.serialize()));
   }
 
   @Test
-  @DisplayName("REQ-037: Ein noch nicht gültiges Token (nbf) wird abgelehnt")
-  void nochNichtGueltig() throws Exception {
-    abgelehnt(hole(token(SCHLUESSEL, c -> c.notBeforeTime(Date.from(Instant.now().plusSeconds(30))))));
+  @DisplayName("REQ-037: A token that is not yet valid (nbf) is rejected")
+  void notYetValid() throws Exception {
+    rejected(fetch(token(KEY, c -> c.notBeforeTime(Date.from(Instant.now().plusSeconds(30))))));
   }
 
   @Test
-  @DisplayName("REQ-037: Ein Token mit unbekannter Schlüsselkennung wird abgelehnt")
-  void unbekannteSchluesselkennung() throws Exception {
-    var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("unbekannt").build(), claims(c -> {}));
-    jwt.sign(new RSASSASigner(FREMDER_SCHLUESSEL));
-    abgelehnt(hole(jwt.serialize()));
+  @DisplayName("REQ-037: A token with an unknown key id is rejected")
+  void unknownKeyId() throws Exception {
+    var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("unknown").build(), claims(c -> {}));
+    jwt.sign(new RSASSASigner(FOREIGN_KEY));
+    rejected(fetch(jwt.serialize()));
   }
 
   @Test
-  @DisplayName("REQ-037: Nennt das Token neben der Bestell-API weitere Empfänger, gilt es")
-  void mehrereEmpfaenger() throws Exception {
-    assertThat(hole(token(SCHLUESSEL, c -> c.audience(List.of("bestell-bff", "order-api")))).statusCode()).isEqualTo(200);
+  @DisplayName("REQ-037: If the token names further audiences besides the order API, it is valid")
+  void multipleAudiences() throws Exception {
+    assertThat(fetch(token(KEY, c -> c.audience(List.of("bestell-bff", "order-api")))).statusCode()).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-037: Die Bereitschaft antwortet ohne Token")
-  void bereitschaft() throws Exception {
-    assertThat(sende("GET", "/intern/bereit", null).statusCode()).isEqualTo(204);
+  @DisplayName("REQ-037: The readiness answers without a token")
+  void readiness() throws Exception {
+    assertThat(send("GET", "/internal/ready", null).statusCode()).isEqualTo(204);
   }
 
   @Test
-  @DisplayName("REQ-037: Alles außer den Bestellungen ist ohne Token mit 401 gesperrt")
-  void gesperrtOhneToken() throws Exception {
-    assertThat(abweichungen(null, 401)).isEmpty();
+  @DisplayName("REQ-037: Everything except the orders is blocked with 401 without a token")
+  void blockedWithoutToken() throws Exception {
+    assertThat(deviations(null, 401)).isEmpty();
   }
 
   @Test
-  @DisplayName("REQ-037: Alles außer den Bestellungen ist auch mit gültigem Token gesperrt (404)")
-  void gesperrtMitToken() throws Exception {
-    assertThat(abweichungen(token(SCHLUESSEL, c -> {}), 404)).isEmpty();
+  @DisplayName("REQ-037: Everything except the orders is blocked even with a valid token (404)")
+  void blockedWithToken() throws Exception {
+    assertThat(deviations(token(KEY, c -> {}), 404)).isEmpty();
   }
 
   @Test
-  @DisplayName("REQ-037: Mit ungültigem Token antwortet auch jeder gesperrte Pfad mit 401")
-  void gesperrtMitUngueltigemToken() throws Exception {
-    assertThat(abweichungen(token(FREMDER_SCHLUESSEL, c -> {}), 401)).isEmpty();
+  @DisplayName("REQ-037: With an invalid token every blocked path also answers with 401")
+  void blockedWithInvalidToken() throws Exception {
+    assertThat(deviations(token(FOREIGN_KEY, c -> {}), 401)).isEmpty();
   }
 
   @Test
-  @DisplayName("REQ-037: Ein gesperrter Pfad ergibt mit gültigem Token Problem Details ohne Zweifel am Token")
-  void gesperrtAlsProblemDetails() throws Exception {
-    var antwort = sende("GET", "/api/benutzer", token(SCHLUESSEL, c -> {}));
-    assertThat(antwort.statusCode()).isEqualTo(404);
-    assertThat(antwort.headers().firstValue("Content-Type")).hasValueSatisfying(t -> assertThat(t).startsWith("application/problem+json"));
-    assertThat(antwort.headers().firstValue("WWW-Authenticate")).isEmpty();
-    assertThat(antwort.body()).isEqualTo("{\"title\":\"Not Found\",\"status\":404}");
+  @DisplayName("REQ-037: A blocked path yields problem details with a valid token, without casting doubt on the token")
+  void blockedAsProblemDetails() throws Exception {
+    var response = send("GET", "/api/benutzer", token(KEY, c -> {}));
+    assertThat(response.statusCode()).isEqualTo(404);
+    assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(t -> assertThat(t).startsWith("application/problem+json"));
+    assertThat(response.headers().firstValue("WWW-Authenticate")).isEmpty();
+    assertThat(response.body()).isEqualTo("{\"title\":\"Not Found\",\"status\":404}");
   }
 
   @Test
   @ExtendWith(OutputCaptureExtension.class)
-  @DisplayName("REQ-037: Weder angenommene noch abgelehnte Tokens stehen im Log")
-  void keinTokenImLog(CapturedOutput ausgabe) throws Exception {
+  @DisplayName("REQ-037: Neither accepted nor rejected tokens appear in the log")
+  void noTokenInLog(CapturedOutput output) throws Exception {
     var tokens = List.of(
-        token(SCHLUESSEL, c -> {}),
-        token(FREMDER_SCHLUESSEL, c -> {}),
-        token(SCHLUESSEL, c -> c.audience("bestell-bff")));
+        token(KEY, c -> {}),
+        token(FOREIGN_KEY, c -> {}),
+        token(KEY, c -> c.audience("bestell-bff")));
     for (var token : tokens) {
-      hole(token);
-      sende("GET", "/api/benutzer", token);
+      fetch(token);
+      send("GET", "/api/benutzer", token);
     }
-    // Nur Wahrheitswerte prüfen: Eine Fehlermeldung darf das Token nicht selbst ausgeben.
+    // Check boolean values only: an error message must not print the token itself.
     for (var token : tokens) {
-      for (var teil : token.split("\\.")) {
-        assertThat(ausgabe.getAll().contains(teil)).isFalse();
+      for (var part : token.split("\\.")) {
+        assertThat(output.getAll().contains(part)).isFalse();
       }
     }
   }
 
-  /** Fragt alle gesperrten Kombinationen an und meldet die, die anders als erwartet antworten. */
-  private List<String> abweichungen(String token, int erwartet) throws IOException, InterruptedException {
-    var anfragen = new ArrayList<>(List.of(
+  /** Requests all blocked combinations and reports those that answer differently than expected. */
+  private List<String> deviations(String token, int expected) throws IOException, InterruptedException {
+    var requests = new ArrayList<>(List.of(
         "POST /api/bestellungen", "PUT /api/bestellungen", "DELETE /api/bestellungen", "PATCH /api/bestellungen",
-        "HEAD /api/bestellungen", "OPTIONS /api/bestellungen", "POST /intern/bereit", "POST /logout"));
-    for (var pfad : List.of("/", "/api", "/api/benutzer", "/api/bestellungen/", "/api/bestellungen/B-1001", "/intern",
-        "/intern/bereit/x", "/actuator/health", "/error", "/login", "/logout", "/.well-known/oauth-protected-resource",
+        "HEAD /api/bestellungen", "OPTIONS /api/bestellungen", "POST /internal/ready", "POST /logout"));
+    for (var path : List.of("/", "/api", "/api/benutzer", "/api/bestellungen/", "/api/bestellungen/B-1001", "/intern",
+        "/internal/ready/x", "/actuator/health", "/error", "/login", "/logout", "/.well-known/oauth-protected-resource",
         "/.well-known/oauth-protected-resource/api/bestellungen")) {
-      anfragen.add("GET " + pfad);
+      requests.add("GET " + path);
     }
-    var abweichungen = new ArrayList<String>();
-    for (var anfrage : anfragen) {
-      var teile = anfrage.split(" ");
-      var status = sende(teile[0], teile[1], token).statusCode();
-      if (status != erwartet) {
-        abweichungen.add(anfrage + " -> " + status);
+    var deviations = new ArrayList<String>();
+    for (var request : requests) {
+      var parts = request.split(" ");
+      var status = send(parts[0], parts[1], token).statusCode();
+      if (status != expected) {
+        deviations.add(request + " -> " + status);
       }
     }
-    return abweichungen;
+    return deviations;
   }
 
-  private static void abgelehnt(HttpResponse<String> antwort) {
-    assertThat(antwort.statusCode()).isEqualTo(401);
-    assertThat(antwort.body()).doesNotContain("B-1001");
+  private static void rejected(HttpResponse<String> response) {
+    assertThat(response.statusCode()).isEqualTo(401);
+    assertThat(response.body()).doesNotContain("B-1001");
   }
 
-  private URI adresse() {
+  private URI address() {
     return URI.create("http://127.0.0.1:" + port + "/api/bestellungen");
   }
 
-  private HttpResponse<String> sende(String methode, String pfad, String token) throws IOException, InterruptedException {
-    var anfrage = HttpRequest.newBuilder(adresse().resolve(pfad)).method(methode, HttpRequest.BodyPublishers.noBody());
+  private HttpResponse<String> send(String methode, String path, String token) throws IOException, InterruptedException {
+    var request = HttpRequest.newBuilder(address().resolve(path)).method(methode, HttpRequest.BodyPublishers.noBody());
     if (token != null) {
-      anfrage.header("Authorization", "Bearer " + token);
+      request.header("Authorization", "Bearer " + token);
     }
-    return http.send(anfrage.build(), HttpResponse.BodyHandlers.ofString());
+    return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
   }
 
-  private HttpResponse<String> hole(String token) throws IOException, InterruptedException {
-    var anfrage = HttpRequest.newBuilder(adresse());
+  private HttpResponse<String> fetch(String token) throws IOException, InterruptedException {
+    var request = HttpRequest.newBuilder(address());
     if (token != null) {
-      anfrage.header("Authorization", "Bearer " + token);
+      request.header("Authorization", "Bearer " + token);
     }
-    return http.send(anfrage.build(), HttpResponse.BodyHandlers.ofString());
+    return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
   }
 
-  private static JWTClaimsSet claims(Consumer<JWTClaimsSet.Builder> aenderung) {
+  private static JWTClaimsSet claims(Consumer<JWTClaimsSet.Builder> change) {
     var claims = new JWTClaimsSet.Builder()
         .issuer(ISSUER)
         .audience("order-api")
         .subject("anna")
         .issueTime(Date.from(Instant.now().minusSeconds(30)))
         .expirationTime(Date.from(Instant.now().plusSeconds(60)));
-    aenderung.accept(claims);
+    change.accept(claims);
     return claims.build();
   }
 
-  private static String token(RSAKey schluessel, Consumer<JWTClaimsSet.Builder> aenderung) throws Exception {
-    var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(SCHLUESSEL.getKeyID()).build(), claims(aenderung));
-    jwt.sign(new RSASSASigner(schluessel));
+  private static String token(RSAKey key, Consumer<JWTClaimsSet.Builder> change) throws Exception {
+    var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID()).build(), claims(change));
+    jwt.sign(new RSASSASigner(key));
     return jwt.serialize();
   }
 
-  private static RSAKey schluessel() {
+  private static RSAKey key() {
     try {
       return new RSAKeyGenerator(2048).keyID("test").generate();
     } catch (Exception e) {
@@ -285,15 +285,15 @@ class ZugriffTest {
     }
   }
 
-  private static HttpServer aussteller() {
+  private static HttpServer issuer() {
     try {
       var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-      server.createContext("/realms/devcafe/protocol/openid-connect/certs", austausch -> {
-        var daten = new JWKSet(SCHLUESSEL.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
-        austausch.getResponseHeaders().set("Content-Type", "application/json");
-        austausch.sendResponseHeaders(200, daten.length);
-        austausch.getResponseBody().write(daten);
-        austausch.close();
+      server.createContext("/realms/devcafe/protocol/openid-connect/certs", exchange -> {
+        var data = new JWKSet(KEY.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, data.length);
+        exchange.getResponseBody().write(data);
+        exchange.close();
       });
       server.start();
       return server;

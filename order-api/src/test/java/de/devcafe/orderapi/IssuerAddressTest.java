@@ -10,8 +10,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 
-/** Über den Aussteller kommen die Signaturschlüssel: Ohne HTTPS ließen sie sich unterwegs austauschen. */
-class AusstellerAdresseTest {
+/** The signature keys come through the issuer: without HTTPS they could be exchanged on the way. */
+class IssuerAddressTest {
 
   @ParameterizedTest
   @ValueSource(strings = {
@@ -20,9 +20,9 @@ class AusstellerAdresseTest {
       "http://127.0.0.1:8080/realms/devcafe",
       "http://[::1]:8080/realms/devcafe",
       "http://localhost/realms/devcafe"})
-  @DisplayName("REQ-037: HTTPS, und HTTP nur zum eigenen Rechner, wird angenommen")
-  void angenommen(String aussteller) {
-    assertThatCode(() -> new SicherheitsKonfiguration().jwtDecoder(aussteller)).doesNotThrowAnyException();
+  @DisplayName("REQ-037: HTTPS, and HTTP only to the local machine, is accepted")
+  void accepted(String issuer) {
+    assertThatCode(() -> new SecurityConfiguration().jwtDecoder(issuer)).doesNotThrowAnyException();
   }
 
   @ParameterizedTest
@@ -40,23 +40,23 @@ class AusstellerAdresseTest {
       "http://0.0.0.0/realms/devcafe",
       "http://127.0.0.1@evil.example/realms/devcafe",
       "http://evil.example@127.0.0.1/realms/devcafe",
-      "https://geheim@login.example.com/realms/devcafe",
+      "https://secret@login.example.com/realms/devcafe",
       "http://localhost.evil.example/realms/devcafe",
       "http://127.0.0.1.evil.example/realms/devcafe"})
-  @DisplayName("REQ-037: Fehlender, fehlerhafter oder ungeschützter Aussteller bricht den Start ab, ohne den Wert zu nennen")
-  void abgelehnt(String aussteller) {
-    assertThatThrownBy(() -> new SicherheitsKonfiguration().jwtDecoder(aussteller))
+  @DisplayName("REQ-037: A missing, faulty or unprotected issuer aborts startup without naming the value")
+  void rejected(String issuer) {
+    assertThatThrownBy(() -> new SecurityConfiguration().jwtDecoder(issuer))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessage(SicherheitsKonfiguration.AUSSTELLER_UNGUELTIG)
+        .hasMessage(SecurityConfiguration.INVALID_ISSUER)
         .hasNoCause();
   }
 
   @Test
-  @DisplayName("REQ-037: Die Anwendung startet nicht mit HTTP zu einem fremden Rechner")
-  void startBrichtAb() {
+  @DisplayName("REQ-037: The application does not start with HTTP to a foreign host")
+  void startupAborts() {
     assertThatThrownBy(() -> SpringApplication.run(OrderApiApplication.class,
-            "--server.port=0", "--order-api.issuer=http://boese.example/realms/devcafe"))
-        .hasRootCauseMessage(SicherheitsKonfiguration.AUSSTELLER_UNGUELTIG);
-    assertThat(SicherheitsKonfiguration.AUSSTELLER_UNGUELTIG).contains("order-api.issuer").doesNotContain("boese");
+            "--server.port=0", "--order-api.issuer=http://evil.example/realms/devcafe"))
+        .hasRootCauseMessage(SecurityConfiguration.INVALID_ISSUER);
+    assertThat(SecurityConfiguration.INVALID_ISSUER).contains("order-api.issuer").doesNotContain("evil");
   }
 }
