@@ -235,7 +235,7 @@ tasks:
     depends_on: [T-031]
     owns: ["token-handler/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "./mvnw -B -pl token-handler verify"
     notes: >-
       Zuerst lokale Session löschen, dann Widerruf nach RFC 7009 mit Client-Nachweis und Zeitlimit. Fehler beim Widerruf nur als
@@ -249,7 +249,7 @@ tasks:
     depends_on: [T-031, T-026]
     owns: ["bff/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "./mvnw -B -pl bff -am verify"
     notes: >-
       Ersetzt den Durchstich aus T-022. Spring Cloud Gateway MVC, erlaubt ist nur GET /api/bestellungen. Cookies und fremden
