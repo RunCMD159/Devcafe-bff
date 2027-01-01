@@ -265,7 +265,7 @@ tasks:
     depends_on: [T-032, T-033]
     owns: ["token-handler-example/**", "token-handler/README.md", "token-handler/src/test/java/de/devcafe/tokenhandler/architecture/**"]
     model_hint: sonnet
-    status: todo
+    status: doing
     gate: "./mvnw -B verify"
     notes: >-
       Minimale Anwendung nur mit Library und Konfiguration; führt dort die Prüfungen zu REQ-025 bis REQ-028 und REQ-038 bis
