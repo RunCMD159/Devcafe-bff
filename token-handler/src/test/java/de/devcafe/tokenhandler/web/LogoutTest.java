@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doThrow;
 
 import de.devcafe.tokenhandler.Session;
 import de.devcafe.tokenhandler.SessionStore;
+import de.devcafe.tokenhandler.login.TokenRefresh;
 import de.devcafe.tokenhandler.testserver.Call;
 import de.devcafe.tokenhandler.testserver.Disruption;
 import de.devcafe.tokenhandler.testserver.Endpoint;
@@ -22,6 +23,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Map;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -75,12 +78,15 @@ class LogoutTest extends HttpTest {
   @MockitoSpyBean
   SessionStore disruptedStore;
 
+  @Autowired
+  TokenRefresh refreshing;
+
   private ExecutorService parallel;
 
   @BeforeEach
   void fresh() {
     IDP.reset();
-    parallel = Executors.newFixedThreadPool(2);
+    parallel = Executors.newFixedThreadPool(6);
   }
 
   @AfterEach
@@ -240,6 +246,73 @@ class LogoutTest extends HttpTest {
         .extracting(Call::refreshTokenNumber)
         .containsExactlyElementsOf(firstRevocationFails ? java.util.List.of(1, 2) : java.util.List.of(1));
     assertThat(containsSecret(log.getAll()) || log.getAll().contains(id)).isFalse();
+  }
+
+  @Test
+  @DisplayName("REQ-042: Waiting requests get 401 without waiting for the revocation of the orphaned token")
+  void waitersDoNotWaitForRevocation() throws Exception {
+    var id = logInUser();
+    clock.ahead(Duration.ofSeconds(60));
+    var refresh = IDP.pauseRefresh();
+    var responses = new ExecutorCompletionService<HttpResponse<String>>(parallel);
+    for (var i = 0; i < 3; i++) {
+      responses.submit(() -> withHeader("GET", "/api/token", id));
+    }
+    assertThat(refresh.awaitRequests(1, Duration.ofSeconds(4))).isTrue();
+    awaitWaiters(2);
+    IDP.disrupt(Endpoint.REVOCATION, Disruption.serverError(500));
+    loggedOut(logout(id));
+    IDP.clearDisruption(Endpoint.REVOCATION);
+    var revocation = IDP.pause(Endpoint.REVOCATION);
+
+    refresh.releaseIt();
+
+    assertThat(revocation.awaitRequests(1, Duration.ofSeconds(4))).isTrue();
+    for (var i = 0; i < 2; i++) {
+      var waiter = responses.poll(3, TimeUnit.SECONDS);
+      assertThat(waiter).isNotNull();
+      assertThat(waiter.get().statusCode()).isEqualTo(401);
+    }
+    revocation.releaseIt();
+    var owner = responses.poll(10, TimeUnit.SECONDS);
+    assertThat(owner).isNotNull();
+    assertThat(owner.get().statusCode()).isEqualTo(401);
+    assertThat(IDP.validRefreshTokens()).isZero();
+  }
+
+  private void awaitWaiters(int count) {
+    var until = System.nanoTime() + Duration.ofSeconds(4).toNanos();
+    while (refreshing.waiters() < count && System.nanoTime() < until) {
+      Thread.onSpinWait();
+    }
+    assertThat(refreshing.waiters()).isEqualTo(count);
+  }
+
+  // --- Race: new login during a refresh (REQ-042) -------------------------------------------------------------------
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("REQ-042: A login during a refresh keeps the new login alive; only another login session is revoked")
+  void loginDuringRefresh(boolean sameProviderSession) throws Exception {
+    IDP.setSingleSignOn(sameProviderSession);
+    var old = logInUser();
+    clock.ahead(Duration.ofSeconds(60));
+    var stopPoint = IDP.pauseRefresh();
+    var load = parallel.submit(() -> withHeader("GET", "/api/token", old));
+    assertThat(stopPoint.awaitRequests(1, Duration.ofSeconds(4))).isTrue();
+    // Keeps the old login session valid at the server, so that the refresh still yields a new token.
+    IDP.disrupt(Endpoint.REVOCATION, Disruption.serverError(500));
+    var renewed = logInUser(old);
+    IDP.clearDisruption(Endpoint.REVOCATION);
+    var revocationsAtLogin = IDP.revocationCalls();
+
+    stopPoint.releaseIt();
+
+    assertThat(load.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(401);
+    assertThat(revocationsAtLogin).isEqualTo(sameProviderSession ? 0 : 1);
+    assertThat(IDP.revocationCalls()).isEqualTo(sameProviderSession ? 0 : 2);
+    clock.ahead(Duration.ofSeconds(60));
+    assertThat(withHeader("GET", "/api/token", renewed).statusCode()).isEqualTo(200);
   }
 
   // --- Orphaned tokens (REQ-042) ------------------------------------------------------------------------------------

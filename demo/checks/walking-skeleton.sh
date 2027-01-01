@@ -425,9 +425,11 @@ EOF
   DEMO_MATERIAL=$M DEMO_UID=$(id -u) DEMO_GID=$(id -g) docker compose -p "$P" -f "$DEMO/compose.yaml" -f "$W/override.yaml" \
     up -d --no-deps --pull never --no-build --force-recreate --wait --wait-timeout 90 bff order-api gateway >"$W/override.log" 2>&1
   assert_equal "NFR-013: services with a foreign truststore start" "$?" 0
-  sign_in "$d"
-  assert_equal "NFR-013: without a matching truststore the login at the BFF fails" "$(cat "$d/status" 2>/dev/null)" 400
-  assert_equal "NFR-013: and no session is created" "$(cat "$d/session-cookie" 2>/dev/null)" ""
+  mkdir "$d"
+  # The BFF already fails to load the metadata of the identity server, so the login does not even start.
+  out=$(web -D "$d/headers" -o /dev/null -w '%{http_code}' $APP/bff/login)
+  assert_equal "NFR-013: without a matching truststore the login at the BFF fails" "$out" 503
+  assert_equal "NFR-013: and no session is created" "$(cookie_line "$d/headers" __Host-session)" ""
   assert_true "NFR-013: the cause is the certificate verification" \
     grep -qE 'Login failed: .*\((SunCertPathBuilderException|SSLHandshakeException)\)' <<<"$(docker logs "$(service_id bff)" 2>&1)"
   out=$(call_direct valid)

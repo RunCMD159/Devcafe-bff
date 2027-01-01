@@ -3,8 +3,10 @@ package de.devcafe.tokenhandler.store;
 import de.devcafe.tokenhandler.Session;
 import de.devcafe.tokenhandler.SessionStore;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
@@ -15,6 +17,12 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
  * the application (REQ-030, REQ-047): an expired session behaves like none and is deleted in the process.
  */
 public class Sessions {
+
+  // Far longer than a refresh can run; only such a refresh asks.
+  private static final Duration MARK_LIFETIME = Duration.ofMinutes(1);
+
+  // Ids of just ended sessions whose late tokens have to be revoked. In memory only, like the lock of the refresh.
+  private final ConcurrentHashMap<String, Instant> abandoned = new ConcurrentHashMap<>();
 
   private final SessionStore store;
   private final ExpiryRules rules;
@@ -96,6 +104,28 @@ public class Sessions {
       return Optional.empty();
     }
     return result;
+  }
+
+  /**
+   * Records that tokens which a running refresh still gets for this session have to be revoked: after a logout, or when
+   * a login of another identity server session replaces it (REQ-042). Call it before deleting, so that a refresh that
+   * finds the session gone already sees it. Without this mark nothing is revoked: after a new login in the same
+   * identity server session, revoking would end that login too.
+   */
+  public void abandonTokens(String id) {
+    var now = clock.instant();
+    abandoned.values().removeIf(marked -> marked.plus(MARK_LIFETIME).isBefore(now));
+    abandoned.put(id, now);
+  }
+
+  /** Whether {@link #abandonTokens} was called for this session recently. */
+  public boolean tokensAbandoned(String id) {
+    return abandoned.containsKey(id);
+  }
+
+  /** The stored snapshot without any effect: no activity and no expiry check. */
+  public Optional<Session> peek(String id) {
+    return id == null ? Optional.empty() : store.read(id);
   }
 
   /** Ends a session and returns its last snapshot, even if it had expired (for revocation). */

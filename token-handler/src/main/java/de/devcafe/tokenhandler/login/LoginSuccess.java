@@ -50,11 +50,16 @@ class LoginSuccess implements AuthenticationSuccessHandler {
     var old = Cookies.session(request).orElse(null);
     SecurityContextHolder.clearContext();
     String renewed = null;
+    var providerSession = user.getIdToken().getClaimAsString("sid");
     Optional<Session> replaced;
     try {
       renewed = sessions.create(withClock, user.getIdToken().getTokenValue(), displayName(user));
       // Only after a success, otherwise a foreign callback would log out. This invalidates an id that was brought along
       // (session fixation).
+      // Marked before deleting, so that a refresh running in parallel sees it (REQ-042).
+      if (sessions.peek(old).filter(s -> !sameProviderSession(s.idToken(), providerSession)).isPresent()) {
+        sessions.abandonTokens(old);
+      }
       replaced = sessions.delete(old);
     } catch (RuntimeException e) {
       // The store is a dependency that is currently failing: 503, another attempt makes sense. It is caught here so
@@ -66,7 +71,6 @@ class LoginSuccess implements AuthenticationSuccessHandler {
       return;
     }
     // The tokens of the replaced session are not held anywhere any more (REQ-042).
-    var providerSession = user.getIdToken().getClaimAsString("sid");
     replaced.filter(s -> !sameProviderSession(s.idToken(), providerSession))
         .ifPresent(s -> revocation.revoke(s.client().getClientRegistration(), s.client().getRefreshToken()));
     Cookies.setSession(response, renewed);

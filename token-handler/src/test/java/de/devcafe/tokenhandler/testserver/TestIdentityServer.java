@@ -208,6 +208,14 @@ public final class TestIdentityServer implements AutoCloseable {
     output.setUser(id, displayName);
   }
 
+  /**
+   * Off by default. On: following logins of the same user continue the login session (same {@code sid}), like with the
+   * single sign on cookie of Keycloak; revoking one of its refresh tokens then ends all of them.
+   */
+  public void setSingleSignOn(boolean on) {
+    output.setSingleSignOn(on);
+  }
+
   /** Ends all logins, like a lock by the administration: every refresh is rejected. */
   public void discardRefreshTokens() {
     output.discardRefreshTokens();

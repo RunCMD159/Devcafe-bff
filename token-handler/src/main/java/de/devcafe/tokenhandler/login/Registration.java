@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Map;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -65,7 +66,10 @@ public class Registration implements ClientRegistrationRepository {
       // A redirect is not a response either: it is not followed.
       metadata = response.getStatusCode().is2xxSuccessful() ? response.getBody() : null;
     } catch (RestClientException e) {
-      throw new IdentityServerUnreachable("Identity server unreachable");
+      // Only the class of the cause, so that for example a certificate problem can be told apart from a stopped server.
+      // Its message can contain the address or parts of the response (NFR-016).
+      throw new IdentityServerUnreachable("Identity server unreachable ("
+          + NestedExceptionUtils.getMostSpecificCause(e).getClass().getSimpleName() + ")");
     }
     if (metadata == null) {
       throw invalid();

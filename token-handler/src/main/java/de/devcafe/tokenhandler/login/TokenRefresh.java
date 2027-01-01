@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -80,8 +81,9 @@ public class TokenRefresh implements AccessTokens {
       return await(other);
     }
     // Deregister first, then report the result: whoever comes afterwards reads the session again.
+    var orphaned = new AtomicReference<OAuth2AuthorizedClient>();
     try {
-      var token = refresh(id);
+      var token = refresh(id, orphaned);
       running.remove(id, custom);
       custom.complete(token);
       return token;
@@ -93,6 +95,10 @@ public class TokenRefresh implements AccessTokens {
       // Only still open after an Error; otherwise without effect.
       running.remove(id, custom);
       custom.completeExceptionally(new AccessTokenUnavailable());
+      // Only now, after the waiting requests have their result: a slow identity server must not delay them.
+      if (orphaned.get() != null) {
+        revocation.revoke(orphaned.get().getClientRegistration(), orphaned.get().getRefreshToken());
+      }
     }
   }
 
@@ -118,9 +124,9 @@ public class TokenRefresh implements AccessTokens {
     }
   }
 
-  private OAuth2AccessToken refresh(String id) {
+  private OAuth2AccessToken refresh(String id, AtomicReference<OAuth2AuthorizedClient> orphaned) {
     try {
-      return refreshStored(id);
+      return refreshStored(id, orphaned);
     } catch (SessionEnded e) {
       throw e;
     } catch (RuntimeException e) {
@@ -133,7 +139,8 @@ public class TokenRefresh implements AccessTokens {
     }
   }
 
-  private OAuth2AccessToken refreshStored(String id) {
+  /** @param orphaned receives tokens that no session holds and that have to be revoked (REQ-042) */
+  private OAuth2AccessToken refreshStored(String id, AtomicReference<OAuth2AuthorizedClient> orphaned) {
     // Read again: the snapshot from the start of the request may be outdated. This does not count as activity of its
     // own.
     var client = sessions.read(id, false).orElseThrow(() -> new SessionEnded(false)).client();
@@ -159,12 +166,15 @@ public class TokenRefresh implements AccessTokens {
     var renewed = new OAuth2AuthorizedClient(client.getClientRegistration(), client.getPrincipalName(),
         LoginSuccess.onClock(response.getAccessToken(), start),
         response.getRefreshToken() != null ? response.getRefreshToken() : client.getRefreshToken());
-    var stored = save(id, renewed, client.getRefreshToken());
+    var stored = save(id, renewed, client.getRefreshToken(), orphaned);
     // Only now: if saving fails, the warning is the only entry for this refresh (REQ-053).
     LOG.info("Access token refreshed.");
     if (stored.isEmpty()) {
-      // Logged out or expired in the meantime: the session is not recreated.
-      discard(renewed);
+      // Logged out, replaced or expired in the meantime: the session is not recreated. Revoked only after a logout or a
+      // login of another identity server session, otherwise this would end the new login (see Sessions.abandonTokens).
+      if (sessions.tokensAbandoned(id)) {
+        orphaned.set(renewed);
+      }
       throw new SessionEnded(false);
     }
     return renewed.getAccessToken();
@@ -173,7 +183,8 @@ public class TokenRefresh implements AccessTokens {
   // The old refresh token is now used up, the new one exists only here. A second attempt is harmless: it replaces the
   // same thing and only in an existing session. If it fails too, the new token is lost, and with rotation the next
   // refresh ends the session. A buffer next to the store would be out of reach of the logout.
-  private Optional<Session> save(String id, OAuth2AuthorizedClient renewed, OAuth2RefreshToken previous) {
+  private Optional<Session> save(String id, OAuth2AuthorizedClient renewed, OAuth2RefreshToken previous,
+      AtomicReference<OAuth2AuthorizedClient> orphaned) {
     UnaryOperator<Session> replace =
         old -> new Session(renewed, old.idToken(), old.displayName(), old.createdAt(), old.lastUsed());
     try {
@@ -184,19 +195,11 @@ public class TokenRefresh implements AccessTokens {
       } catch (RuntimeException secondOne) {
         // Without rotation the session still holds this very token: revoking it would end a living session.
         if (!renewed.getRefreshToken().getTokenValue().equals(previous.getTokenValue())) {
-          discard(renewed);
+          orphaned.set(renewed);
         }
         throw secondOne;
       }
     }
-  }
-
-  /**
-   * Tokens that no longer get into a session, because it ended or saving failed. Nobody else knows the refresh token, so
-   * it is revoked here (REQ-042).
-   */
-  private void discard(OAuth2AuthorizedClient orphaned) {
-    revocation.revoke(orphaned.getClientRegistration(), orphaned.getRefreshToken());
   }
 
   private SessionEnded end(String id, String reason) {

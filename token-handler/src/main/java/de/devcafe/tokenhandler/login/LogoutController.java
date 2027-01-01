@@ -44,6 +44,8 @@ public class LogoutController {
   Logout logout(SessionAuthentication authentication, HttpServletResponse response) throws IOException {
     Optional<Session> removed;
     try {
+      // A refresh running in parallel has to revoke what it still gets.
+      sessions.abandonTokens(authentication.id());
       // Deleting returns the latest tokens atomically; the snapshot of the request may be outdated.
       removed = sessions.delete(authentication.id());
     } catch (RuntimeException e) {
