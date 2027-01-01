@@ -1,0 +1,11 @@
+# Protection against supply chain attacks (NFR-002). Do not loosen to make an install pass: ask first.
+minimumReleaseAge: 10080       # minutes (7 days): freshly published malicious versions are usually noticed before then
+minimumReleaseAgeStrict: true  # fail if no old enough version matches instead of falling back
+strictDepBuilds: true          # unreviewed install scripts fail the install
+trustPolicy: no-downgrade      # no version that has lost its provenance attestation
+blockExoticSubdeps: true       # no transitive packages from git or tarballs
+ignoreScripts: true
+engineStrict: true
+saveExact: true
+# Decide packages with install scripts one by one. Every `true` needs a reason.
+allowBuilds: {}
