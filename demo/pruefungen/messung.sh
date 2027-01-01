@@ -3,7 +3,7 @@
 # (NFR-009, NFR-010).
 #
 # Braucht Docker, curl und Node, aber keine Hosts-Einträge, kein Vertrauen im Rechner und keine Administratorrechte.
-# Eigenes Material, eigener Compose-Projektname; demo/.lokal/material bleibt unberührt. Läuft bereits eine Demo,
+# Eigenes Material, eigener Compose-Projektname; demo/.local/material bleibt unberührt. Läuft bereits eine Demo,
 # bricht die Messung ab. Keine Ausgabe nennt Tokens, Codes, Cookies, Passwörter, Rechner- oder Benutzernamen.
 #
 # Grenze: Einen Refresh gibt es noch nicht (T-031). Den Refresh-Teil von NFR-009 misst dieses Skript NICHT.
@@ -37,10 +37,10 @@ if (exec 3<>/dev/tcp/127.0.0.1/443) 2>/dev/null; then
 fi
 
 cd "$DEMO/.." || exit 1
-[ -d demo/.lokal ] || mkdir -m 700 demo/.lokal || exit 1
-rm -rf demo/.lokal/pruefung-messung
-mkdir demo/.lokal/pruefung-messung || exit 1
-W=$DEMO/.lokal/pruefung-messung
+[ -d demo/.local ] || mkdir -m 700 demo/.local || exit 1
+rm -rf demo/.local/pruefung-messung
+mkdir demo/.local/pruefung-messung || exit 1
+W=$DEMO/.local/pruefung-messung
 export COMPOSE_PROJECT_NAME=devcafe-messung-$$
 export DEMO_LOKAL_VERZEICHNIS=$W/lokal
 unset DEMO_START_ZEITLIMIT DEMO_TESTMODUS
@@ -55,8 +55,8 @@ aufraeumen() {
   [ -n "$rest" ] && docker rm -f $rest >/dev/null 2>&1
   rest=$(docker network ls -q --filter "label=com.docker.compose.project=$P")
   [ -n "$rest" ] && docker network rm $rest >/dev/null 2>&1
-  cd "$DEMO/.." && rm -rf demo/.lokal/pruefung-messung
-  rmdir demo/.lokal 2>/dev/null
+  cd "$DEMO/.." && rm -rf demo/.local/pruefung-messung
+  rmdir demo/.local 2>/dev/null
 }
 trap aufraeumen EXIT
 trap 'exit 130' INT TERM

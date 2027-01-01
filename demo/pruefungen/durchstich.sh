@@ -3,7 +3,7 @@
 # Keycloak und -> Bestell-API (REQ-025, REQ-032, REQ-037).
 #
 # Braucht Docker, curl und Node, aber keine Hosts-Einträge, kein Vertrauen im Rechner und keine Administratorrechte.
-# Eigenes Material, eigener Compose-Projektname; demo/.lokal/material bleibt unberührt. Läuft bereits eine Demo,
+# Eigenes Material, eigener Compose-Projektname; demo/.local/material bleibt unberührt. Läuft bereits eine Demo,
 # bricht die Prüfung ab. Keine Ausgabe nennt Tokens, Codes, Cookies oder Passwörter.
 #
 # Grenze: curl setzt SameSite nicht durch. Belegt sind hier Attribute und Ablauf; ob ein Browser das Cookie
@@ -44,10 +44,10 @@ if (exec 3<>/dev/tcp/127.0.0.1/443) 2>/dev/null; then
 fi
 
 cd "$DEMO/.." || exit 1
-[ -d demo/.lokal ] || mkdir -m 700 demo/.lokal || exit 1
-rm -rf demo/.lokal/pruefung-durchstich
-mkdir demo/.lokal/pruefung-durchstich || exit 1
-W=$DEMO/.lokal/pruefung-durchstich
+[ -d demo/.local ] || mkdir -m 700 demo/.local || exit 1
+rm -rf demo/.local/pruefung-durchstich
+mkdir demo/.local/pruefung-durchstich || exit 1
+W=$DEMO/.local/pruefung-durchstich
 export COMPOSE_PROJECT_NAME=devcafe-durchstich-$$
 export DEMO_LOKAL_VERZEICHNIS=$W/lokal
 unset DEMO_START_ZEITLIMIT DEMO_TESTMODUS
@@ -64,8 +64,8 @@ aufraeumen() {
   [ -n "$rest" ] && docker rm -f $rest >/dev/null 2>&1
   rest=$(docker network ls -q --filter "label=com.docker.compose.project=$P")
   [ -n "$rest" ] && docker network rm $rest >/dev/null 2>&1
-  cd "$DEMO/.." && rm -rf demo/.lokal/pruefung-durchstich
-  rmdir demo/.lokal 2>/dev/null
+  cd "$DEMO/.." && rm -rf demo/.local/pruefung-durchstich
+  rmdir demo/.local 2>/dev/null
 }
 trap aufraeumen EXIT
 trap 'exit 130' INT TERM

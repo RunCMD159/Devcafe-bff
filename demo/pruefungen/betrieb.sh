@@ -5,7 +5,7 @@
 #
 # Braucht Docker, curl und Node auf dem Rechner, aber keine Hosts-Einträge, kein Vertrauen im Rechner und keine
 # Administratorrechte: Die Namen löst curl mit --resolve auf, das Zertifikat prüft es mit --cacert.
-# Eigenes Material, eigener Compose-Projektname; demo/.lokal/material bleibt unberührt. Läuft bereits eine Demo,
+# Eigenes Material, eigener Compose-Projektname; demo/.local/material bleibt unberührt. Läuft bereits eine Demo,
 # bricht die Prüfung ab. Keine Ausgabe nennt Tokens, Codes, Cookies oder Passwörter.
 set -u
 umask 077
@@ -42,10 +42,10 @@ fi
 
 # Arbeitsverzeichnis an festem, von Git ausgenommenem Ort: So löscht das Aufräumen nur einen wörtlichen Pfad.
 cd "$DEMO/.." || exit 1
-[ -d demo/.lokal ] || mkdir -m 700 demo/.lokal || exit 1
-rm -rf demo/.lokal/pruefung-betrieb
-mkdir demo/.lokal/pruefung-betrieb || exit 1
-W=$DEMO/.lokal/pruefung-betrieb
+[ -d demo/.local ] || mkdir -m 700 demo/.local || exit 1
+rm -rf demo/.local/pruefung-betrieb
+mkdir demo/.local/pruefung-betrieb || exit 1
+W=$DEMO/.local/pruefung-betrieb
 export COMPOSE_PROJECT_NAME=devcafe-test-$$
 export DEMO_LOKAL_VERZEICHNIS=$W/lokal
 unset DEMO_ACCESS_TOKEN_SEKUNDEN DEMO_START_ZEITLIMIT DEMO_TESTMODUS
@@ -70,8 +70,8 @@ aufraeumen() {
   rest=$(docker network ls -q --filter "label=com.docker.compose.project=$P")
   [ -n "$rest" ] && docker network rm $rest >/dev/null 2>&1
   stelle_images_her
-  cd "$DEMO/.." && rm -rf demo/.lokal/pruefung-betrieb
-  rmdir demo/.lokal 2>/dev/null
+  cd "$DEMO/.." && rm -rf demo/.local/pruefung-betrieb
+  rmdir demo/.local 2>/dev/null
 }
 trap aufraeumen EXIT
 trap 'exit 130' INT TERM

@@ -148,15 +148,15 @@ networks:
 # Einzelne Dateien, nur lesend. Sie bleiben auf dem Rechner 0600.
 secrets:
   server_crt:
-    file: ${DEMO_MATERIAL:-./.lokal/material}/server.crt
+    file: ${DEMO_MATERIAL:-./.local/material}/server.crt
   server_key:
-    file: ${DEMO_MATERIAL:-./.lokal/material}/server.key
+    file: ${DEMO_MATERIAL:-./.local/material}/server.key
   ca_crt:
-    file: ${DEMO_MATERIAL:-./.lokal/material}/ca.crt
+    file: ${DEMO_MATERIAL:-./.local/material}/ca.crt
   client_secret:
-    file: ${DEMO_MATERIAL:-./.lokal/material}/client-secret
+    file: ${DEMO_MATERIAL:-./.local/material}/client-secret
   admin_passwort:
-    file: ${DEMO_MATERIAL:-./.lokal/material}/admin-passwort
+    file: ${DEMO_MATERIAL:-./.local/material}/admin-passwort
   # Truststore für die Java-Dienste: enthält nur das öffentliche Serverzertifikat.
   truststore_p12:
-    file: ${DEMO_MATERIAL:-./.lokal/material}/truststore.p12
+    file: ${DEMO_MATERIAL:-./.local/material}/truststore.p12

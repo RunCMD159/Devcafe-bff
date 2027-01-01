@@ -33,7 +33,7 @@ demo/demo.sh setup
 ```
 
 Das baut die Images (beim ersten Mal einige Minuten) und erzeugt ein Zertifikat samt Geheimnissen nur für diesen
-Rechner in `demo/.lokal/`. `setup` ändert nichts an deinem System und zeigt am Ende die Befehle für Schritt 3 mit
+Rechner in `demo/.local/`. `setup` ändert nichts an deinem System und zeigt am Ende die Befehle für Schritt 3 mit
 den richtigen Pfaden für deinen Rechner. **Maßgeblich ist diese Ausgabe**; du kannst `setup` jederzeit erneut
 ausführen, ein gültiges Zertifikat bleibt erhalten.
 
@@ -66,7 +66,7 @@ printf '\n%s\n' '127.0.0.1 app.example.com login.example.com # devcafe-demo' | s
 **Zertifikat, mit deinem Passwort.** Zweck und Wirkung: siehe Tabelle; gilt nur für deinen Benutzer.
 
 ```sh
-security add-trusted-cert -r trustRoot -p ssl -k "$HOME/Library/Keychains/login.keychain-db" demo/.lokal/material/ca.crt
+security add-trusted-cert -r trustRoot -p ssl -k "$HOME/Library/Keychains/login.keychain-db" demo/.local/material/ca.crt
 ```
 
 Safari, Chrome und Edge nutzen diesen Speicher, Firefox normalerweise auch. Warnt Firefox trotzdem, importiere das
@@ -95,7 +95,7 @@ Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`r`n127.0
 
 **c) PowerShell ohne Administratorrechte.** Zweck und Wirkung: siehe Tabelle; gilt nur für deinen Windows-Benutzer.
 Die Sicherheitsabfrage bestätigen. Den Pfad zum Zertifikat zeigt `setup` an, oder in WSL2:
-`wslpath -w demo/.lokal/material/ca.crt`.
+`wslpath -w demo/.local/material/ca.crt`.
 
 ```powershell
 certutil -user -addstore Root "<Pfad aus setup>"
@@ -118,11 +118,11 @@ Linux hat mehrere Zertifikatsspeicher. Trage das Zertifikat in alle ein, die du 
 Zertifikat. Wirkung: nimmt es in den Speicher des ganzen Rechners auf. Debian, Ubuntu, Mint:
 
 ```sh
-sudo cp demo/.lokal/material/ca.crt /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates
+sudo cp demo/.local/material/ca.crt /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates
 ```
 
 Fedora, Arch und andere (ungetestet): den Befehl aus der Ausgabe von `setup` nehmen. Unter Arch und verwandten
-Distributionen legt `demo.sh` dafür eine Kopie des öffentlichen Zertifikats in `demo/.lokal/rueckbau/` an, damit sich
+Distributionen legt `demo.sh` dafür eine Kopie des öffentlichen Zertifikats in `demo/.local/rueckbau/` an, damit sich
 das Vertrauen auch nach `setup --neu` oder `remove` noch entfernen lässt.
 
 **b) Chrome und Chromium (eigener Speicher, NSS), ohne Administratorrechte.** `certutil` kommt aus dem Paket
@@ -130,11 +130,11 @@ das Vertrauen auch nach `setup --neu` oder `remove` noch entfernen lässt.
 auf dem Rechner).
 
 ```sh
-mkdir -p "$HOME/.pki/nssdb" && certutil -d sql:"$HOME/.pki/nssdb" -A -t C,, -n "$(cat demo/.lokal/material/ca-name)" -i demo/.lokal/material/ca.crt
+mkdir -p "$HOME/.pki/nssdb" && certutil -d sql:"$HOME/.pki/nssdb" -A -t C,, -n "$(cat demo/.local/material/ca-name)" -i demo/.local/material/ca.crt
 ```
 
 Ohne `certutil`, oder bei Snap- und Flatpak-Browsern: `chrome://certificate-manager` öffnen und
-`demo/.lokal/material/ca.crt` als vertrauenswürdige Zertifizierungsstelle importieren.
+`demo/.local/material/ca.crt` als vertrauenswürdige Zertifizierungsstelle importieren.
 
 **c) Firefox (eigener Speicher):** immer [von Hand](#firefox-von-hand).
 
@@ -143,7 +143,7 @@ Ohne `certutil`, oder bei Snap- und Flatpak-Browsern: `chrome://certificate-mana
 Einstellungen → Datenschutz & Sicherheit → Zertifikate anzeigen → Zertifizierungsstellen → Importieren → `ca.crt`
 wählen → „Dieser CA vertrauen, um Websites zu identifizieren“.
 
-Die Datei liegt in `demo/.lokal/material/`. Der Ordner `.lokal` ist in Dateidialogen versteckt: Gib den vollen Pfad
+Die Datei liegt in `demo/.local/material/`. Der Ordner `.local` ist in Dateidialogen versteckt: Gib den vollen Pfad
 ein oder blende versteckte Dateien ein (Linux `Strg+H`, macOS `Cmd+Umschalt+.`). Unter Windows den Pfad aus `setup`
 einfügen.
 
@@ -190,7 +190,7 @@ In dieser Reihenfolge, denn Schritt d löscht den Namen der Zertifizierungsstell
 
 ```sh
 demo/demo.sh stop
-cat demo/.lokal/material/ca-name
+cat demo/.local/material/ca-name
 ```
 
 Setze den Namen unten für `<CA-Name>` ein. Hast du einmal `setup --neu` genutzt, prüfe auch auf ältere Einträge
@@ -204,7 +204,7 @@ Setze den Namen unten für `<CA-Name>` ein. Hast du einmal `setup --neu` genutzt
 | Windows, PowerShell ohne Administratorrechte | `certutil -user -delstore Root "<CA-Name>"` |
 | Linux System (Debian, Ubuntu, Mint), mit Administratorrechten | `sudo rm /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates --fresh` |
 | Linux System (Fedora und verwandte, ungetestet), mit Administratorrechten | `sudo rm /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust` |
-| Linux System (Arch und verwandte, ungetestet), mit Administratorrechten | `sudo trust anchor --remove "demo/.lokal/rueckbau/<CA-Name mit _ statt Leerzeichen>.crt"`, je Datei in diesem Ordner |
+| Linux System (Arch und verwandte, ungetestet), mit Administratorrechten | `sudo trust anchor --remove "demo/.local/rueckbau/<CA-Name mit _ statt Leerzeichen>.crt"`, je Datei in diesem Ordner |
 | Linux Chrome, Chromium | `certutil -d sql:"$HOME/.pki/nssdb" -D -n "<CA-Name>"` oder in `chrome://certificate-manager` löschen |
 | Firefox, falls von Hand importiert | Einstellungen → Zertifikate anzeigen → Zertifizierungsstellen → `<CA-Name>` löschen |
 
@@ -230,9 +230,9 @@ $h="$env:SystemRoot\System32\drivers\etc\hosts"; (Get-Content $h) | Where-Object
 demo/demo.sh remove
 ```
 
-Unter Arch und verwandten Distributionen (ungetestet) bleibt `demo/.lokal/rueckbau/` mit den öffentlichen
+Unter Arch und verwandten Distributionen (ungetestet) bleibt `demo/.local/rueckbau/` mit den öffentlichen
 Zertifikaten stehen, ohne Schlüssel und Geheimnisse. `remove` nennt die Befehle dazu. Hast du das Vertrauen entfernt,
-lösche den Rest: `rm -r demo/.lokal/rueckbau && rmdir demo/.lokal`.
+lösche den Rest: `rm -r demo/.local/rueckbau && rmdir demo/.local`.
 
 **Was bleibt:** Docker behält Basis-Images und den Bau-Zwischenspeicher. `docker builder prune` leert den
 Zwischenspeicher, allerdings **für alle deine Projekte**. Der Browser merkt sich noch bis zu einen Tag, dass er die

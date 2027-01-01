@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gate der Aufgabe T-020: demo.sh setup und die Prüfung der Voraussetzungen (REQ-051, NFR-012, NFR-013).
 # Braucht nur Docker und die lokal vorhandenen Images, keine Administratorrechte. Ändert nichts am Rechner
-# und fasst demo/.lokal/ nicht an: Alles entsteht in einem eigenen Verzeichnis (DEMO_LOKAL_VERZEICHNIS).
+# und fasst demo/.local/ nicht an: Alles entsteht in einem eigenen Verzeichnis (DEMO_LOKAL_VERZEICHNIS).
 # Die Hosts-Datei, der Port, die Plattform und der Vertrauensspeicher werden im Testmodus ersetzt.
 set -u
 umask 077

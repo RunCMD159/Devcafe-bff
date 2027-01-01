@@ -171,7 +171,7 @@ export function pruefeVerlauf(wurzel) {
   );
 }
 
-// Aktueller Stand aller versionierten und noch nicht ignorierten Dateien; Ignoriertes (demo/.lokal/) bleibt außen vor.
+// Aktueller Stand aller versionierten und noch nicht ignorierten Dateien; Ignoriertes (demo/.local/) bleibt außen vor.
 export function pruefeArbeitsbaum(wurzel) {
   return mitOrdner(async (tmp) => {
     for (const datei of git(wurzel, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean)) {

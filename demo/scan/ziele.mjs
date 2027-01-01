@@ -34,7 +34,7 @@ export function ermittleQuellen(wurzel) {
   return { quellen, fehler };
 }
 
-const AUSGELASSEN = new Set(['node_modules', '.lokal', 'target', 'dist', '.angular']);
+const AUSGELASSEN = new Set(['node_modules', '.local', 'target', 'dist', '.angular']);
 const DOCKERFILE = /^(Dockerfile|Containerfile)(\..+)?$|\.(Dockerfile|Containerfile)$/i;
 const COMPOSE = /^(docker-)?compose([.-].*)?\.ya?ml$/i;
 const MIT_DIGEST = /^[^\s$@]+@sha256:[0-9a-f]{64}$/;

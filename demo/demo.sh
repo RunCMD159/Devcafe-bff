@@ -6,7 +6,7 @@
 # nötigen Befehle an und prüft das Ergebnis.
 #
 # Variablen:
-#   DEMO_LOKAL_VERZEICHNIS  Ablage für Zertifikat und Geheimnisse (Standard: demo/.lokal). Achtung: Nur der
+#   DEMO_LOKAL_VERZEICHNIS  Ablage für Zertifikat und Geheimnisse (Standard: demo/.local). Achtung: Nur der
 #                           Standardort ist von Git ausgenommen.
 #   DEMO_TESTMODUS=1        Nur für demo/pruefungen: erlaubt die Ersatzwerte DEMO_TEST_HOSTS,
 #                           DEMO_TEST_WINDOWS_HOSTS, DEMO_TEST_PLATTFORM, DEMO_TEST_PORT,
@@ -33,7 +33,7 @@ NAMEN="app.example.com login.example.com"
 MARKE="# devcafe-demo"
 EINTRAG="127.0.0.1 $NAMEN $MARKE"
 
-LOKAL=${DEMO_LOKAL_VERZEICHNIS:-$DEMO_DIR/.lokal}
+LOKAL=${DEMO_LOKAL_VERZEICHNIS:-$DEMO_DIR/.local}
 case "$LOKAL" in /*) ;; *) LOKAL=$PWD/$LOKAL ;; esac
 MATERIAL=$LOKAL/material
 # Öffentliche Zertifikate, die der Rückbau unter Arch noch braucht; nie Schlüssel.
