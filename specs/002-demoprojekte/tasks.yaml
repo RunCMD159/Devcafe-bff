@@ -298,6 +298,7 @@ tasks:
     status: todo
     gate: "demo/gate.sh e2e"
     notes: >-
+      Vorgezogen und erledigt (2027-01-01): Login-Cookie, Logout, zweite Anmeldung und Tokens im Browser mit Chrome. Offen ist der Rest:
       Schritte und Konsolenzeilen genau nach docs/praesentation/07-live-demo.md, je ein Test pro Schritt. Playwright 1.66.1 mit
       Chromium und Firefox; Freigabe für den Firefox-Download vorher einholen. Hostnamen über Testeinstellungen der Browser
       auflösen. Alle Anfragen und Logs nach den echten Tokenwerten durchsuchen, ohne sie bei einem Fund auszugeben. axe ohne
