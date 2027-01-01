@@ -9,6 +9,7 @@ import static org.springframework.web.servlet.function.RequestPredicates.path;
 import de.devcafe.tokenhandler.AccessTokens;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
@@ -66,9 +67,10 @@ class OrdersRoute {
       var forwarded = ServerRequest.from(request).headers(headers -> {
         // Allow list instead of removing single headers: cookies belong to the BFF, and neither a foreign Authorization
         // header nor forwarding or conditional headers reach the API (REQ-032).
-        var accept = headers.getAccept();
         headers.clear();
-        headers.setAccept(accept);
+        // Fixed instead of copied: parsing an invalid value of the caller fails with an error that quotes it in the log
+        // (NFR-016).
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
         headers.setBearerAuth(token);
       }).build();
       try {
