@@ -1,31 +1,31 @@
-# Demosystem: HTTPS-Eingang, Keycloak, BFF und Bestell-API (REQ-050, NFR-014).
-# Gestartet wird nur über demo/demo.sh: Es setzt die Variablen und prüft vorher die Voraussetzungen.
-#   DEMO_MATERIAL               Verzeichnis mit Zertifikat und Geheimnissen (demo.sh setup)
-#   DEMO_UID, DEMO_GID          Benutzer, dem diese Dateien gehören; alle Dienste laufen damit, nie als root
-#   DEMO_ACCESS_TOKEN_SEKUNDEN  Laufzeit des Access Token (REQ-054, Standard 60)
-#   DEMO_IDP_NETZ               erste drei Stellen des internen Netzes zwischen Eingang und Keycloak
+# Demo system: HTTPS gateway, Keycloak, BFF and order API (REQ-050, NFR-014).
+# Started only via demo/demo.sh: it sets the variables and checks the prerequisites first.
+#   DEMO_MATERIAL               directory with certificate and secrets (demo.sh setup)
+#   DEMO_UID, DEMO_GID          user who owns these files; all services run with it, never as root
+#   DEMO_ACCESS_TOKEN_SECONDS   lifetime of the access token (REQ-054, default 60)
+#   DEMO_IDP_NETWORK            first three octets of the internal network between gateway and Keycloak
 name: devcafe-demo
 
-# Gemeinsame Einschränkungen (NFR-014): nur lesbar, keine Rechte, keine Neustartschleife.
-x-haertung: &haertung
+# Common restrictions (NFR-014): read-only, no privileges, no restart loop.
+x-hardening: &hardening
   user: "${DEMO_UID:-65534}:${DEMO_GID:-65534}"
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   restart: "no"
 
-# BFF und Bestell-API: nur im internen Netz, ohne veröffentlichten Port; Keycloak nur über den Eingang.
+# BFF and order API: only in the internal network, without a published port; Keycloak only via the gateway.
 x-java: &java
-  <<: *haertung
+  <<: *hardening
   pull_policy: never
-  networks: [anwendung]
+  networks: [app]
   tmpfs: ["/tmp:size=32m,mode=1777"]
   mem_limit: 384m
   memswap_limit: 384m
   pids_limit: 256
 
-# Bereit, sobald der Server antwortet. Ohne Actuator: ein eigener, von außen nicht erreichbarer Pfad.
-x-bereit: &bereit
+# Ready as soon as the server answers. Without Actuator: an own path that is not reachable from outside.
+x-ready: &ready
   test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:8080/internal/ready"]
   interval: 2s
   timeout: 5s
@@ -33,10 +33,10 @@ x-bereit: &bereit
   start_period: 60s
 
 services:
-  eingang:
-    <<: *haertung
-    build: ./eingang
-    image: devcafe-demo/eingang:lokal
+  gateway:
+    <<: *hardening
+    build: ./gateway
+    image: devcafe-demo/gateway:local
     pull_policy: never
     depends_on:
       keycloak:
@@ -45,49 +45,49 @@ services:
         condition: service_healthy
       order-api:
         condition: service_healthy
-    # Nur auf der lokalen Schnittstelle (NFR-014). Kein anderer Dienst veröffentlicht einen Port.
+    # Only on the local interface (NFR-014). No other service publishes a port.
     ports: ["127.0.0.1:443:443"]
-    # Ohne Root und ohne Rechte auf Port 443 lauschen: Container im Netz erreichen denselben Port wie der Browser.
+    # Listen on port 443 without root and without privileges: containers in the network reach the same port as the browser.
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
     networks:
-      aussen: {}
-      anwendung:
-        # Container erreichen den Identity Server unter demselben Namen wie der Browser; so stimmt der Aussteller.
+      outside: {}
+      app:
+        # Containers reach the identity server under the same name as the browser; this way the issuer matches.
         aliases: [login.example.com]
       idp:
-        # Feste Adresse: Nur ihr glaubt Keycloak die Weiterleitungs-Header.
-        ipv4_address: ${DEMO_IDP_NETZ:-172.31.213}.2
-    # Nur der Eingang bekommt den privaten TLS-Schlüssel, als einzelne Datei und nur lesend.
+        # Fixed address: Keycloak trusts the forwarding headers of this address only.
+        ipv4_address: ${DEMO_IDP_NETWORK:-172.31.213}.2
+    # Only the gateway gets the private TLS key, as a single file and read-only.
     secrets: [server_crt, server_key, ca_crt]
     tmpfs: ["/tmp:size=16m,mode=1777"]
     mem_limit: 64m
     memswap_limit: 64m
     pids_limit: 64
     healthcheck:
-      # Geht durch den Eingang bis zu Keycloak und prüft das Zertifikat.
+      # Goes through the gateway to Keycloak and verifies the certificate.
       test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "--max-time", "4", "--cacert", "/run/secrets/ca_crt",
         "--resolve", "login.example.com:443:127.0.0.1", "https://login.example.com/realms/devcafe/.well-known/openid-configuration"]
       interval: 3s
       timeout: 5s
       retries: 10
 
-  # Ohne depends_on: Beide brauchen den Identity Server erst bei der ersten Anfrage. Sonst entstünde ein Kreis mit
-  # dem Eingang, der auf sie wartet.
+  # Without depends_on: both need the identity server only at the first request. Otherwise there would be a cycle with
+  # the gateway, which waits for them.
   bff:
     <<: *java
     build:
       context: ..
       dockerfile: demo/images/java.Dockerfile
       args:
-        MODUL: bff
-    image: devcafe-demo/bff:lokal
-    # Secret und Truststore als einzelne Dateien, nur lesend (NFR-012).
+        MODULE: bff
+    image: devcafe-demo/bff:local
+    # Secret and truststore as single files, read-only (NFR-012).
     secrets:
       - client_secret
       - source: truststore_p12
         target: truststore
-    healthcheck: *bereit
+    healthcheck: *ready
 
   order-api:
     <<: *java
@@ -95,31 +95,31 @@ services:
       context: ..
       dockerfile: demo/images/java.Dockerfile
       args:
-        MODUL: order-api
-    image: devcafe-demo/order-api:lokal
+        MODULE: order-api
+    image: devcafe-demo/order-api:local
     secrets:
       - source: truststore_p12
         target: truststore
-    healthcheck: *bereit
+    healthcheck: *ready
 
   keycloak:
-    <<: *haertung
+    <<: *hardening
     build: ./keycloak
-    image: devcafe-demo/keycloak:lokal
+    image: devcafe-demo/keycloak:local
     pull_policy: never
     environment:
       KC_HOSTNAME: https://login.example.com
-      # HTTP nur im internen Netz zum Eingang; nach außen gibt es ausschließlich HTTPS.
+      # HTTP only in the internal network to the gateway; to the outside there is HTTPS only.
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
-      KC_PROXY_TRUSTED_ADDRESSES: ${DEMO_IDP_NETZ:-172.31.213}.2
-      DEMO_ACCESS_TOKEN_SEKUNDEN: ${DEMO_ACCESS_TOKEN_SEKUNDEN:-60}
-    # Kein Geheimnis in der Umgebung des Containers: Das Startskript liest die eingebundenen Dateien.
-    secrets: [client_secret, admin_passwort]
+      KC_PROXY_TRUSTED_ADDRESSES: ${DEMO_IDP_NETWORK:-172.31.213}.2
+      DEMO_ACCESS_TOKEN_SECONDS: ${DEMO_ACCESS_TOKEN_SECONDS:-60}
+    # No secret in the environment of the container: the start script reads the mounted files.
+    secrets: [client_secret, admin_password]
     networks:
       idp:
-        ipv4_address: ${DEMO_IDP_NETZ:-172.31.213}.3
-    # Ohne Volume: Datenbank und Realm liegen im Arbeitsspeicher, jeder Start stellt den Ausgangszustand her (REQ-050).
+        ipv4_address: ${DEMO_IDP_NETWORK:-172.31.213}.3
+    # Without a volume: database and realm live in memory, every start restores the initial state (REQ-050).
     tmpfs:
       - "/opt/keycloak/data:uid=${DEMO_UID:-65534},gid=${DEMO_GID:-65534},mode=0700,size=256m"
       - "/tmp:size=64m,mode=1777"
@@ -127,25 +127,25 @@ services:
     memswap_limit: 1g
     pids_limit: 512
     healthcheck:
-      test: ["CMD", "/opt/devcafe/bereit.sh"]
+      test: ["CMD", "/opt/devcafe/ready.sh"]
       interval: 2s
       timeout: 5s
       retries: 30
       start_period: 90s
 
 networks:
-  # Nur der Eingang: Ohne ein Netz mit Verbindung nach außen lässt sich kein Port veröffentlichen.
-  aussen: {}
-  anwendung:
+  # Only the gateway: without a network with a connection to the outside no port can be published.
+  outside: {}
+  app:
     internal: true
-  # Nur Eingang und Keycloak.
+  # Only gateway and Keycloak.
   idp:
     internal: true
     ipam:
       config:
-        - subnet: ${DEMO_IDP_NETZ:-172.31.213}.0/29
+        - subnet: ${DEMO_IDP_NETWORK:-172.31.213}.0/29
 
-# Einzelne Dateien, nur lesend. Sie bleiben auf dem Rechner 0600.
+# Single files, read-only. On the machine they stay 0600.
 secrets:
   server_crt:
     file: ${DEMO_MATERIAL:-./.local/material}/server.crt
@@ -155,8 +155,8 @@ secrets:
     file: ${DEMO_MATERIAL:-./.local/material}/ca.crt
   client_secret:
     file: ${DEMO_MATERIAL:-./.local/material}/client-secret
-  admin_passwort:
-    file: ${DEMO_MATERIAL:-./.local/material}/admin-passwort
-  # Truststore für die Java-Dienste: enthält nur das öffentliche Serverzertifikat.
+  admin_password:
+    file: ${DEMO_MATERIAL:-./.local/material}/admin-password
+  # Truststore for the Java services: contains only the public server certificate.
   truststore_p12:
     file: ${DEMO_MATERIAL:-./.local/material}/truststore.p12

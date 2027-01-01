@@ -20,11 +20,11 @@ Access Token ist `order-api`. Das Secret erzeugt `demo/demo.sh setup` je Rechner
 
 ## Einstellung
 
-`DEMO_ACCESS_TOKEN_SEKUNDEN` setzt die Laufzeit des Access Token (Standard 60, erlaubt 15 bis 3600):
+`DEMO_ACCESS_TOKEN_SECONDS` setzt die Laufzeit des Access Token (Standard 60, erlaubt 15 bis 3600):
 
 ```sh
 demo/demo.sh stop
-DEMO_ACCESS_TOKEN_SEKUNDEN=120 demo/demo.sh start
+DEMO_ACCESS_TOKEN_SECONDS=120 demo/demo.sh start
 ```
 
 Die Sitzung beim Identity Server gilt 10 Stunden und endet damit nie vor der Session im BFF. Jedes Refresh Token gilt

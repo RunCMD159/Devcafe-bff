@@ -59,7 +59,7 @@ Am Quellcode von Spring Security 7.2.1 und Spring Session 4.2.0 geprüft, sofern
 | `order-api/` | Resource Server mit festen Bestellungen, prüft Aussteller, Ablauf und Empfänger | REQ-032, REQ-037 |
 | `client/` | Angular-Client; `projects/gegenbeispiel/` für den unsicheren Client | REQ-044, REQ-045, REQ-055, NFR-018 |
 | `demo/compose.yaml`, `demo/images/` | Dienste, Speichergrenzen, Images mit Digest | REQ-050, NFR-009, NFR-010, NFR-014, NFR-017 |
-| `demo/eingang/` | nginx: HTTPS, Client-Dateien, Sicherheits-Header | NFR-014, NFR-015 |
+| `demo/gateway/` | nginx: HTTPS, Client-Dateien, Sicherheits-Header | NFR-014, NFR-015 |
 | `demo/keycloak/` | Realm mit Clients, Benutzern und Laufzeiten | REQ-042, REQ-054, REQ-056 |
 | `demo/demo.sh` | Befehle `setup`, `start`, `stop`, `remove`; Schalter für das Gegenbeispiel | REQ-050 bis REQ-052, REQ-056, NFR-012, NFR-013 |
 | `demo/README.md` | Einrichtung, Start und Rückbau je Plattform, Messwerte | REQ-049, REQ-052, NFR-011, NFR-019 |

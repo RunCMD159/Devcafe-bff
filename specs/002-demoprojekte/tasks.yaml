@@ -56,7 +56,7 @@ tasks:
     title: Lokales Zertifikat und Prüfung der Voraussetzungen umsetzen
     req: [REQ-051, NFR-012, NFR-013]
     depends_on: [T-019]
-    owns: ["demo/demo.sh", "demo/zertifikat/**", "demo/pruefungen/**"]
+    owns: ["demo/demo.sh", "demo/certificate/**", "demo/pruefungen/**"]
     model_hint: sonnet
     status: done
     gate: "demo/pruefungen/setup.sh"
@@ -72,7 +72,7 @@ tasks:
     title: Keycloak und HTTPS-Eingang mit Docker Compose starten
     req: [REQ-050, REQ-054, NFR-010, NFR-014, NFR-017]
     depends_on: [T-020]
-    owns: ["demo/compose.yaml", "demo/images/**", "demo/keycloak/**", "demo/eingang/**", "demo/demo.sh", "demo/pruefungen/**"]
+    owns: ["demo/compose.yaml", "demo/images/**", "demo/keycloak/**", "demo/gateway/**", "demo/demo.sh", "demo/pruefungen/**"]
     model_hint: sonnet
     status: done
     gate: "demo/pruefungen/betrieb.sh"
@@ -89,7 +89,7 @@ tasks:
     title: Login und einen API-Aufruf durchgängig zum Laufen bringen
     req: [REQ-025, REQ-032, REQ-037]
     depends_on: [T-021]
-    owns: ["bff/**", "order-api/**", "demo/compose.yaml", "demo/images/**", "demo/eingang/**", "demo/pruefungen/**"]
+    owns: ["bff/**", "order-api/**", "demo/compose.yaml", "demo/images/**", "demo/gateway/**", "demo/pruefungen/**"]
     model_hint: sonnet
     status: done
     gate: "./mvnw -B -pl bff,order-api -am verify && demo/pruefungen/durchstich.sh"
@@ -279,7 +279,7 @@ tasks:
     title: Vollständiges Demosystem mit einem Befehl starten
     req: [REQ-050, REQ-051, REQ-054, NFR-009, NFR-010, NFR-014, NFR-015]
     depends_on: [T-034, T-029]
-    owns: ["demo/compose.yaml", "demo/images/**", "demo/eingang/**", "demo/keycloak/**", "demo/demo.sh", "demo/pruefungen/**"]
+    owns: ["demo/compose.yaml", "demo/images/**", "demo/gateway/**", "demo/keycloak/**", "demo/demo.sh", "demo/pruefungen/**"]
     model_hint: sonnet
     status: todo
     gate: "demo/pruefungen/betrieb.sh"

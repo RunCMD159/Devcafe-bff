@@ -9,7 +9,7 @@
   "internationalizationEnabled": true,
   "supportedLocales": ["de"],
   "defaultLocale": "de",
-  "accessTokenLifespan": "${DEMO_ACCESS_TOKEN_SEKUNDEN}",
+  "accessTokenLifespan": "${DEMO_ACCESS_TOKEN_SECONDS}",
   "ssoSessionIdleTimeout": 36000,
   "ssoSessionMaxLifespan": 36000,
   "revokeRefreshToken": true,
@@ -39,7 +39,7 @@
       "optionalClientScopes": [],
       "protocolMappers": [
         {
-          "name": "empfaenger-order-api",
+          "name": "audience-order-api",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {

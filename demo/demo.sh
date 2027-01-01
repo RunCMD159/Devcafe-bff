@@ -1,378 +1,378 @@
 #!/usr/bin/env bash
-# Demosystem einrichten, starten, stoppen und entfernen. Läuft mit bash 3.2 (macOS), unter Linux und in WSL2
-# und braucht außer Docker nur Standardbefehle der Shell.
+# Set up, start, stop and remove the demo system. Runs with bash 3.2 (macOS), on Linux and in WSL2 and needs
+# nothing but standard shell commands besides Docker.
 #
-# Dieses Skript ändert nie die Hosts-Datei oder einen Zertifikatsspeicher und ruft nie sudo auf. Es zeigt die
-# nötigen Befehle an und prüft das Ergebnis.
+# This script never changes the hosts file or a certificate store and never calls sudo. It shows the necessary
+# commands and checks the result.
 #
-# Variablen:
-#   DEMO_LOKAL_VERZEICHNIS  Ablage für Zertifikat und Geheimnisse (Standard: demo/.local). Achtung: Nur der
-#                           Standardort ist von Git ausgenommen.
-#   DEMO_TESTMODUS=1        Nur für demo/pruefungen: erlaubt die Ersatzwerte DEMO_TEST_HOSTS,
-#                           DEMO_TEST_WINDOWS_HOSTS, DEMO_TEST_PLATTFORM, DEMO_TEST_PORT,
-#                           DEMO_TEST_VERTRAUENSDATEI und DEMO_TEST_VERTRAUENSART. Im Testmodus werden nie
-#                           Dienste gestartet, angehalten oder entfernt.
-#   DEMO_ACCESS_TOKEN_SEKUNDEN  Laufzeit des Access Token in Sekunden (Standard 60, erlaubt 15 bis 3600).
-#   DEMO_START_ZEITLIMIT    Sekunden, die start auf die Bereitschaft wartet (Standard 120).
+# Variables:
+#   DEMO_LOCAL_DIR          location of certificate and secrets (default: demo/.local). Caution: only the default
+#                           location is excluded from Git.
+#   DEMO_TEST_MODE=1        only for demo/checks: permits the substitute values DEMO_TEST_HOSTS,
+#                           DEMO_TEST_WINDOWS_HOSTS, DEMO_TEST_PLATFORM, DEMO_TEST_PORT,
+#                           DEMO_TEST_TRUST_FILE and DEMO_TEST_TRUST_KIND. In test mode services are never
+#                           started, stopped or removed.
+#   DEMO_ACCESS_TOKEN_SECONDS  lifetime of the access token in seconds (default 60, allowed 15 to 3600).
+#   DEMO_START_TIMEOUT      seconds that start waits for readiness (default 120).
 #
-# Status: 0 erledigt, 1 Voraussetzung fehlt oder Fehler, 2 falscher Aufruf,
-#         3 Testmodus: Voraussetzungen erfüllt, es wurde nichts gestartet.
+# Status: 0 done, 1 prerequisite missing or error, 2 wrong call,
+#         3 test mode: prerequisites met, nothing was started.
 set -u
 umask 077
 
 DEMO_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
-ZERT_DIR=$DEMO_DIR/zertifikat
-IMAGE=devcafe-demo/zertifikat:lokal
-IMAGES_DIENSTE="devcafe-demo/keycloak:lokal devcafe-demo/eingang:lokal devcafe-demo/bff:lokal devcafe-demo/order-api:lokal"
-# Reihenfolge für Meldungen: Der Eingang wartet auf alle anderen, er kommt zuletzt.
-DIENSTE="keycloak bff order-api eingang"
-PROJEKT=${COMPOSE_PROJECT_NAME:-devcafe-demo}
-SEKUNDEN=${DEMO_ACCESS_TOKEN_SEKUNDEN:-60}
-ZEITLIMIT=${DEMO_START_ZEITLIMIT:-120}
-NAMEN="app.example.com login.example.com"
-MARKE="# devcafe-demo"
-EINTRAG="127.0.0.1 $NAMEN $MARKE"
+CERT_DIR=$DEMO_DIR/certificate
+IMAGE=devcafe-demo/certificate:local
+SERVICE_IMAGES="devcafe-demo/keycloak:local devcafe-demo/gateway:local devcafe-demo/bff:local devcafe-demo/order-api:local"
+# Order for messages: the gateway waits for all others, it comes last.
+SERVICES="keycloak bff order-api gateway"
+PROJECT=${COMPOSE_PROJECT_NAME:-devcafe-demo}
+TOKEN_SECONDS=${DEMO_ACCESS_TOKEN_SECONDS:-60}
+START_TIMEOUT=${DEMO_START_TIMEOUT:-120}
+HOSTNAMES="app.example.com login.example.com"
+MARKER="# devcafe-demo"
+HOSTS_ENTRY="127.0.0.1 $HOSTNAMES $MARKER"
 
-LOKAL=${DEMO_LOKAL_VERZEICHNIS:-$DEMO_DIR/.local}
-case "$LOKAL" in /*) ;; *) LOKAL=$PWD/$LOKAL ;; esac
-MATERIAL=$LOKAL/material
-# Öffentliche Zertifikate, die der Rückbau unter Arch noch braucht; nie Schlüssel.
-RUECKBAU=$LOKAL/rueckbau
-# Entspricht MATERIAL_DATEIEN in zertifikat/funktionen.sh.
-MATERIAL_DATEIEN="ca.crt ca-name server.crt server.key truststore.p12 client-secret admin-passwort"
+LOCAL_DIR=${DEMO_LOCAL_DIR:-$DEMO_DIR/.local}
+case "$LOCAL_DIR" in /*) ;; *) LOCAL_DIR=$PWD/$LOCAL_DIR ;; esac
+MATERIAL=$LOCAL_DIR/material
+# Public certificates that the teardown on Arch still needs; never keys.
+TEARDOWN_DIR=$LOCAL_DIR/teardown
+# Corresponds to MATERIAL_FILES in certificate/functions.sh.
+MATERIAL_FILES="ca.crt ca-name server.crt server.key truststore.p12 client-secret admin-password"
 
-# ---------- Testmodus ----------
-TESTMODUS=nein
-HOSTS_DATEI=/etc/hosts
+# ---------- Test mode ----------
+TEST_MODE=no
+HOSTS_FILE=/etc/hosts
 WINDOWS_HOSTS=/mnt/c/Windows/System32/drivers/etc/hosts
 PORT=443
-PLATTFORM=""
-VERTRAUENSDATEI=""
-VERTRAUENSART=""
-if [ "${DEMO_TESTMODUS:-}" = 1 ]; then
-  TESTMODUS=ja
-  HOSTS_DATEI=${DEMO_TEST_HOSTS:-$HOSTS_DATEI}
+PLATFORM=""
+TRUST_FILE=""
+TRUST_KIND=""
+if [ "${DEMO_TEST_MODE:-}" = 1 ]; then
+  TEST_MODE=yes
+  HOSTS_FILE=${DEMO_TEST_HOSTS:-$HOSTS_FILE}
   WINDOWS_HOSTS=${DEMO_TEST_WINDOWS_HOSTS:-$WINDOWS_HOSTS}
   PORT=${DEMO_TEST_PORT:-$PORT}
-  PLATTFORM=${DEMO_TEST_PLATTFORM:-}
-  VERTRAUENSDATEI=${DEMO_TEST_VERTRAUENSDATEI:-}
-  VERTRAUENSART=${DEMO_TEST_VERTRAUENSART:-}
+  PLATFORM=${DEMO_TEST_PLATFORM:-}
+  TRUST_FILE=${DEMO_TEST_TRUST_FILE:-}
+  TRUST_KIND=${DEMO_TEST_TRUST_KIND:-}
   echo "TESTMODUS: Prüfungen laufen gegen ersetzte Quellen. Nichts davon gilt für den echten Betrieb." >&2
-elif [ -n "${DEMO_TEST_HOSTS:-}${DEMO_TEST_WINDOWS_HOSTS:-}${DEMO_TEST_PORT:-}${DEMO_TEST_PLATTFORM:-}${DEMO_TEST_VERTRAUENSDATEI:-}${DEMO_TEST_VERTRAUENSART:-}" ]; then
+elif [ -n "${DEMO_TEST_HOSTS:-}${DEMO_TEST_WINDOWS_HOSTS:-}${DEMO_TEST_PORT:-}${DEMO_TEST_PLATFORM:-}${DEMO_TEST_TRUST_FILE:-}${DEMO_TEST_TRUST_KIND:-}" ]; then
   echo "Hinweis: DEMO_TEST_*-Variablen gelten nur im Testmodus und werden ignoriert." >&2
 fi
-if [ -z "$PLATTFORM" ]; then
+if [ -z "$PLATFORM" ]; then
   if [ "$(uname -s)" = Darwin ]; then
-    PLATTFORM=macos
+    PLATFORM=macos
   elif grep -qi microsoft /proc/version 2>/dev/null; then
-    PLATTFORM=wsl
+    PLATFORM=wsl
   else
-    PLATTFORM=linux
+    PLATFORM=linux
   fi
 fi
 
-aufruf() {
-  cat <<'ENDE'
+usage() {
+  cat <<'EOF'
 Aufruf: demo/demo.sh <befehl>
-  setup [--neu]  Zertifikat und Geheimnisse für diesen Rechner erzeugen; --neu ersetzt vorhandene
-  start [--ohne-rechnerpruefung]
+  setup [--new]  Zertifikat und Geheimnisse für diesen Rechner erzeugen; --new ersetzt vorhandene
+  start [--skip-host-check]
                  Voraussetzungen prüfen, alle Dienste starten und auf Bereitschaft warten.
                  Die Option lässt nur die Prüfung von Hosts-Eintrag und Vertrauen aus (für automatische Tests).
   stop           Dienste anhalten und Container entfernen
   remove         Container, Netze, Images, Zertifikat und Geheimnisse löschen und den Rückbau erklären
-ENDE
+EOF
 }
 
-# ---------- Ursachen ----------
-ANZAHL=0
-ursache() { # Ursache, Abhilfezeilen ...
-  ANZAHL=$((ANZAHL + 1))
+# ---------- Causes ----------
+CAUSE_COUNT=0
+cause() { # cause, remedy lines ...
+  CAUSE_COUNT=$((CAUSE_COUNT + 1))
   printf 'URSACHE: %s\n' "$1" >&2
   shift
-  local praefix="  ABHILFE:" zeile
-  for zeile in "$@"; do
-    printf '%s %s\n' "$praefix" "$zeile" >&2
-    praefix="          "
+  local prefix="  ABHILFE:" line
+  for line in "$@"; do
+    printf '%s %s\n' "$prefix" "$line" >&2
+    prefix="          "
   done
 }
 
 # ---------- Docker ----------
-DOCKER_DA=nein
-pruefe_docker() {
-  local meldung
+DOCKER_DA=no
+check_docker() {
+  local message
   if ! command -v docker >/dev/null 2>&1; then
-    ursache "Docker ist nicht installiert." \
+    cause "Docker ist nicht installiert." \
       "Docker Desktop (macOS, Windows mit WSL2) oder Docker Engine (Linux) installieren: https://docs.docker.com/get-docker/"
     return
   fi
-  if ! meldung=$(docker version --format '{{.Server.Version}}' 2>&1); then
-    case "$meldung" in
+  if ! message=$(docker version --format '{{.Server.Version}}' 2>&1); then
+    case "$message" in
       *"permission denied"*)
-        ursache "Docker läuft, aber dein Benutzer darf nicht darauf zugreifen." \
+        cause "Docker läuft, aber dein Benutzer darf nicht darauf zugreifen." \
           "Benutzer in die Gruppe docker aufnehmen und neu anmelden: https://docs.docker.com/engine/install/linux-postinstall/"
         ;;
       *)
-        ursache "Docker läuft nicht oder ist nicht erreichbar." \
+        cause "Docker läuft nicht oder ist nicht erreichbar." \
           "Docker Desktop starten beziehungsweise den Docker-Dienst starten; unter WSL2 die Integration in Docker Desktop einschalten." \
           "Prüfen mit: docker version"
         ;;
     esac
     return
   fi
-  DOCKER_DA=ja
+  DOCKER_DA=yes
 }
 
-COMPOSE_DA=nein
-pruefe_compose() {
+COMPOSE_DA=no
+check_compose() {
   command -v docker >/dev/null 2>&1 || return 0
   if docker compose version >/dev/null 2>&1; then
-    COMPOSE_DA=ja
+    COMPOSE_DA=yes
   else
-    ursache "Docker Compose fehlt." "Das Compose-Plugin installieren: https://docs.docker.com/compose/install/"
+    cause "Docker Compose fehlt." "Das Compose-Plugin installieren: https://docs.docker.com/compose/install/"
   fi
 }
 
-image_da() { docker image inspect "$IMAGE" >/dev/null 2>&1; }
+image_exists() { docker image inspect "$IMAGE" >/dev/null 2>&1; }
 
-# Gemeinsame Einschränkungen aller Container dieses Skripts: kein root, nur lesbar, keine Rechte.
-BENUTZER="$(id -u):$(id -g)"
-ermittle_benutzer() {
-  # Ohne Root-Rechte betriebenes Docker bildet root im Container auf den eigenen Benutzer ab.
+# Common restrictions of all containers of this script: no root, read-only, no privileges.
+RUN_USER="$(id -u):$(id -g)"
+detect_user() {
+  # Docker operated without root privileges maps root in the container to the own user.
   case "$(docker info --format '{{.SecurityOptions}}' 2>/dev/null)" in
-    *rootless*) BENUTZER=0:0 ;;
+    *rootless*) RUN_USER=0:0 ;;
   esac
 }
-eingeschraenkt() {
+restricted_run() {
   docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
-    --user "$BENUTZER" "$@"
+    --user "$RUN_USER" "$@"
 }
 
-# Compose immer mit denselben Werten aufrufen. Die Dienste laufen als Benutzer, dem die Dateien gehören.
-# dc_ersetze ersetzt die aufrufende Shell durch docker: Im Hintergrund gestartet ist $! dann die PID von docker selbst.
-dc_ersetze() {
-  export DEMO_MATERIAL="$MATERIAL" DEMO_UID="${BENUTZER%:*}" DEMO_GID="${BENUTZER#*:}" DEMO_ACCESS_TOKEN_SEKUNDEN="$SEKUNDEN"
-  exec docker compose -p "$PROJEKT" -f "$DEMO_DIR/compose.yaml" "$@"
+# Always call Compose with the same values. The services run as the user who owns the files. dc_exec replaces the
+# calling shell with docker: started in the background, $! is then the PID of docker itself.
+dc_exec() {
+  export DEMO_MATERIAL="$MATERIAL" DEMO_UID="${RUN_USER%:*}" DEMO_GID="${RUN_USER#*:}" DEMO_ACCESS_TOKEN_SECONDS="$TOKEN_SECONDS"
+  exec docker compose -p "$PROJECT" -f "$DEMO_DIR/compose.yaml" "$@"
 }
-dc() { (dc_ersetze "$@"); }
-container_von() { # Dienst: Container dieses Projekts, auch angehaltene
-  docker ps -aq --filter "label=com.docker.compose.project=$PROJEKT" --filter "label=com.docker.compose.service=$1"
+dc() { (dc_exec "$@"); }
+container_of() { # service: containers of this project, including stopped ones
+  docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1"
 }
-zustand() { # Dienst: healthy, starting, unhealthy, exited, created oder fehlt
+service_state() { # service: healthy, starting, unhealthy, exited, created or missing
   local id
-  id=$(container_von "$1")
-  [ -n "$id" ] || { echo fehlt; return; }
+  id=$(container_of "$1")
+  [ -n "$id" ] || { echo missing_state; return; }
   docker inspect -f '{{if and .State.Running .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null ||
-    echo fehlt
+    echo missing_state
 }
 
-# ---------- Hosts-Datei ----------
-adressen() { # Name, Datei: Adressen aller wirksamen Zeilen mit diesem Namen
+# ---------- Hosts file ----------
+addresses() { # name, file: addresses of all effective lines with this name
   awk -v n="$1" '{ sub(/\r$/, ""); sub(/^\357\273\277/, ""); sub(/#.*/, "")
     for (i = 2; i <= NF; i++) if (tolower($i) == n) { print $1; next } }' "$2"
 }
 
-hosts_abhilfe() { # linux|macos|windows
+hosts_remedy() { # linux|macos|windows
   if [ "$1" = windows ]; then
-    printf '%s\n' "In einer PowerShell als Administrator: Add-Content -Path \"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\" -Value \"\`r\`n$EINTRAG\""
+    printf '%s\n' "In einer PowerShell als Administrator: Add-Content -Path \"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\" -Value \"\`r\`n$HOSTS_ENTRY\""
     return
   fi
-  local zusatz=""
-  [ "$1" = macos ] && zusatz=" && sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder"
-  printf '%s\n' "printf '\\n%s\\n' '$EINTRAG' | sudo tee -a /etc/hosts$zusatz"
+  local suffix=""
+  [ "$1" = macos ] && suffix=" && sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder"
+  printf '%s\n' "printf '\\n%s\\n' '$HOSTS_ENTRY' | sudo tee -a /etc/hosts$suffix"
 }
 
-pruefe_hosts_datei() { # Datei, linux|macos|windows
-  local datei=$1 art=$2 name gefunden falsch
-  if [ ! -r "$datei" ]; then
-    ursache "Hosts-Datei $datei ist nicht lesbar, die Einträge lassen sich nicht prüfen." \
+check_hosts_file() { # file, linux|macos|windows
+  local file=$1 kind=$2 name found wrong
+  if [ ! -r "$file" ]; then
+    cause "Hosts-Datei $file ist nicht lesbar, die Einträge lassen sich nicht prüfen." \
       "Pfad und Leserechte prüfen. Unter WSL2 muss das Windows-Laufwerk C: unter /mnt/c eingebunden sein."
     return
   fi
-  for name in $NAMEN; do
-    gefunden=$(adressen "$name" "$datei")
-    if [ -z "$gefunden" ]; then
-      ursache "Hosts-Eintrag für $name fehlt in $datei." \
-        "$(hosts_abhilfe "$art")" \
+  for name in $HOSTNAMES; do
+    found=$(addresses "$name" "$file")
+    if [ -z "$found" ]; then
+      cause "Hosts-Eintrag für $name fehlt in $file." \
+        "$(hosts_remedy "$kind")" \
         "Zweck: Der Name zeigt auf diesen Rechner; die echte Adresse ist solange nicht erreichbar."
       continue
     fi
-    # Nur 127.0.0.1 zählt: Dort lauscht die Demo. ::1 darf zusätzlich, aber nicht allein vorhanden sein.
-    falsch=$(echo "$gefunden" | grep -vxE '127\.0\.0\.1|::1' | head -n 1)
-    if [ -n "$falsch" ] || ! echo "$gefunden" | grep -qx '127\.0\.0\.1'; then
-      ursache "Hosts-Eintrag für $name in $datei zeigt auf ${falsch:-::1} statt auf 127.0.0.1." \
-        "Die vorhandene Zeile mit $name in $datei korrigieren oder entfernen, danach: $(hosts_abhilfe "$art")"
+    # Only 127.0.0.1 counts: the demo listens there. ::1 may be present in addition, but not alone.
+    wrong=$(echo "$found" | grep -vxE '127\.0\.0\.1|::1' | head -n 1)
+    if [ -n "$wrong" ] || ! echo "$found" | grep -qx '127\.0\.0\.1'; then
+      cause "Hosts-Eintrag für $name in $file zeigt auf ${wrong:-::1} statt auf 127.0.0.1." \
+        "Die vorhandene Zeile mit $name in $file korrigieren oder entfernen, danach: $(hosts_remedy "$kind")"
     fi
   done
 }
 
-pruefe_hosts() {
-  case "$PLATTFORM" in
-    macos) pruefe_hosts_datei "$HOSTS_DATEI" macos ;;
+check_hosts() {
+  case "$PLATFORM" in
+    macos) check_hosts_file "$HOSTS_FILE" macos ;;
     wsl)
-      # Der Browser läuft unter Windows, Werkzeuge in WSL2 nutzen die Datei der Distribution.
-      pruefe_hosts_datei "$HOSTS_DATEI" linux
-      pruefe_hosts_datei "$WINDOWS_HOSTS" windows
+      # The browser runs on Windows, tools in WSL2 use the file of the distribution.
+      check_hosts_file "$HOSTS_FILE" linux
+      check_hosts_file "$WINDOWS_HOSTS" windows
       ;;
-    *) pruefe_hosts_datei "$HOSTS_DATEI" linux ;;
+    *) check_hosts_file "$HOSTS_FILE" linux ;;
   esac
 }
 
 # ---------- Port ----------
-PROBE=devcafe-demo-portprobe-$$
-pruefe_port() {
-  local belegt=nein meldung=""
+PROBE=devcafe-demo-port-probe-$$
+check_port() {
+  local in_use=no message=""
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
-    belegt=ja
-  elif [ "$DOCKER_DA" = ja ] && image_da; then
-    # Zusätzlich so öffnen, wie es die Demo tut: findet auch Programme unter Windows und fehlende Rechte.
-    if ! meldung=$(eingeschraenkt -d --name "$PROBE" -p "127.0.0.1:$PORT:8443" "$IMAGE" -c 'sleep 5' 2>&1); then
-      belegt=unklar
-      case "$meldung" in
-        *"already allocated"* | *"already in use"*) belegt=ja ;;
+    in_use=yes
+  elif [ "$DOCKER_DA" = yes ] && image_exists; then
+    # Additionally open it the way the demo does: also finds programs on Windows and missing permissions.
+    if ! message=$(restricted_run -d --name "$PROBE" -p "127.0.0.1:$PORT:8443" "$IMAGE" -c 'sleep 5' 2>&1); then
+      in_use=unclear
+      case "$message" in
+        *"already allocated"* | *"already in use"*) in_use=yes ;;
       esac
     fi
     docker rm -f "$PROBE" >/dev/null 2>&1
   fi
-  case "$belegt" in
-    ja)
-      local suche="sudo lsof -nP -iTCP:$PORT -sTCP:LISTEN"
-      [ "$PLATTFORM" = wsl ] && suche="$suche (in WSL2), Get-NetTCPConnection -LocalPort $PORT (PowerShell unter Windows)"
-      ursache "Port $PORT auf 127.0.0.1 ist belegt." "Das Programm, das den Port nutzt, beenden. Finden mit: $suche"
+  case "$in_use" in
+    yes)
+      local search="sudo lsof -nP -iTCP:$PORT -sTCP:LISTEN"
+      [ "$PLATFORM" = wsl ] && search="$search (in WSL2), Get-NetTCPConnection -LocalPort $PORT (PowerShell unter Windows)"
+      cause "Port $PORT auf 127.0.0.1 ist belegt." "Das Programm, das den Port nutzt, beenden. Finden mit: $search"
       ;;
-    unklar)
-      ursache "Docker kann Port $PORT auf 127.0.0.1 nicht öffnen: $(echo "$meldung" | tail -n 1)" \
+    unclear)
+      cause "Docker kann Port $PORT auf 127.0.0.1 nicht öffnen: $(echo "$message" | tail -n 1)" \
         "Meldung oben beheben; unter Windows prüfen, ob der Port reserviert ist: netsh interface ipv4 show excludedportrange protocol=tcp"
       ;;
   esac
 }
 
-# Läuft unser eigener Eingang schon auf diesem Port? Dann ist der Port nicht fremd belegt.
-eigener_eingang() {
-  [ "$DOCKER_DA" = ja ] && [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJEKT" \
-    --filter label=com.docker.compose.service=eingang --filter "publish=$PORT")" ]
+# Is our own gateway already running on this port? Then the port is not taken by someone else.
+own_gateway() {
+  [ "$DOCKER_DA" = yes ] && [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter label=com.docker.compose.service=gateway --filter "publish=$PORT")" ]
 }
 
-# ---------- Einstellungen und Images ----------
-pruefe_einstellungen() {
-  local gueltig=ja
-  case "$SEKUNDEN" in
-    "" | *[!0-9]* | 0* | ?????*) gueltig=nein ;;
-    *) [ "$SEKUNDEN" -ge 15 ] && [ "$SEKUNDEN" -le 3600 ] || gueltig=nein ;;
+# ---------- Settings and images ----------
+check_settings() {
+  local valid=yes
+  case "$TOKEN_SECONDS" in
+    "" | *[!0-9]* | 0* | ?????*) valid=no ;;
+    *) [ "$TOKEN_SECONDS" -ge 15 ] && [ "$TOKEN_SECONDS" -le 3600 ] || valid=no ;;
   esac
-  [ "$gueltig" = ja ] ||
-    ursache "DEMO_ACCESS_TOKEN_SEKUNDEN ist keine ganze Zahl von 15 bis 3600." "Die Variable anpassen oder weglassen (Standard 60)."
-  case "$ZEITLIMIT" in
-    "" | *[!0-9]* | 0* | ?????*) ursache "DEMO_START_ZEITLIMIT ist keine Zahl von Sekunden." "Die Variable weglassen (Standard 120)." ;;
+  [ "$valid" = yes ] ||
+    cause "DEMO_ACCESS_TOKEN_SECONDS ist keine ganze Zahl von 15 bis 3600." "Die Variable anpassen oder weglassen (Standard 60)."
+  case "$START_TIMEOUT" in
+    "" | *[!0-9]* | 0* | ?????*) cause "DEMO_START_TIMEOUT ist keine Zahl von Sekunden." "Die Variable weglassen (Standard 120)." ;;
   esac
 }
 
-# start lädt und baut nichts (REQ-050): Alles muss aus der Vorbereitung vorhanden sein.
-pruefe_images() {
+# start downloads and builds nothing (REQ-050): everything has to be present from the preparation.
+check_images() {
   local image
-  [ "$DOCKER_DA" = ja ] && [ "$COMPOSE_DA" = ja ] || return 0
-  for image in $IMAGES_DIENSTE; do
+  [ "$DOCKER_DA" = yes ] && [ "$COMPOSE_DA" = yes ] || return 0
+  for image in $SERVICE_IMAGES; do
     docker image inspect "$image" >/dev/null 2>&1 ||
-      ursache "Das Image $image fehlt." "demo/demo.sh setup (mit Internetverbindung; behält vorhandenes Material)"
+      cause "Das Image $image fehlt." "demo/demo.sh setup (mit Internetverbindung; behält vorhandenes Material)"
   done
 }
 
-# ---------- Zertifikat und Geheimnisse ----------
-rechte() { ls -ld "$1" | cut -c1-10; }
+# ---------- Certificate and secrets ----------
+permissions() { ls -ld "$1" | cut -c1-10; }
 
-# Schreibt die Ursache nach MATERIAL_URSACHE; leer heißt in Ordnung oder ohne Docker nicht prüfbar.
-MATERIAL_URSACHE=""
-MATERIAL_GEPRUEFT=nein
-untersuche_material() {
-  local datei fehlend="" offen="" ausgabe status
-  MATERIAL_URSACHE=""
-  MATERIAL_GEPRUEFT=nein
+# Writes the cause to MATERIAL_CAUSE; empty means fine or not checkable without Docker.
+MATERIAL_CAUSE=""
+MATERIAL_CHECKED=no
+inspect_material() {
+  local file missing="" open_files="" output status
+  MATERIAL_CAUSE=""
+  MATERIAL_CHECKED=no
   if [ ! -d "$MATERIAL" ]; then
-    MATERIAL_URSACHE="Zertifikat fehlt: Die Demo ist noch nicht eingerichtet."
+    MATERIAL_CAUSE="Zertifikat fehlt: Die Demo ist noch nicht eingerichtet."
     return
   fi
-  for datei in $MATERIAL_DATEIEN; do
-    [ -s "$MATERIAL/$datei" ] || fehlend="$fehlend $datei"
+  for file in $MATERIAL_FILES; do
+    [ -s "$MATERIAL/$file" ] || missing="$missing $file"
   done
-  if [ -n "$fehlend" ]; then
-    MATERIAL_URSACHE="Einrichtung unvollständig, es fehlt:$fehlend"
+  if [ -n "$missing" ]; then
+    MATERIAL_CAUSE="Einrichtung unvollständig, es fehlt:$missing"
     return
   fi
-  [ "$(rechte "$LOKAL")" = drwx------ ] || offen=" $LOKAL"
-  [ "$(rechte "$MATERIAL")" = drwx------ ] || offen="$offen $MATERIAL"
-  for datei in $MATERIAL_DATEIEN; do
-    [ "$(rechte "$MATERIAL/$datei")" = -rw------- ] || offen="$offen $datei"
+  [ "$(permissions "$LOCAL_DIR")" = drwx------ ] || open_files=" $LOCAL_DIR"
+  [ "$(permissions "$MATERIAL")" = drwx------ ] || open_files="$open_files $MATERIAL"
+  for file in $MATERIAL_FILES; do
+    [ "$(permissions "$MATERIAL/$file")" = -rw------- ] || open_files="$open_files $file"
   done
-  if [ -n "$offen" ]; then
-    MATERIAL_URSACHE="Rechte zu offen, nur dein Benutzer darf lesen:$offen"
+  if [ -n "$open_files" ]; then
+    MATERIAL_CAUSE="Rechte zu offen, nur dein Benutzer darf lesen:$open_files"
     return
   fi
-  [ "$DOCKER_DA" = ja ] && image_da || return 0
-  ausgabe=$(eingeschraenkt --network none \
-    --mount "type=bind,src=$MATERIAL,dst=/material,readonly" "$IMAGE" /opt/devcafe/pruefen.sh 2>&1)
+  [ "$DOCKER_DA" = yes ] && image_exists || return 0
+  output=$(restricted_run --network none \
+    --mount "type=bind,src=$MATERIAL,dst=/material,readonly" "$IMAGE" /opt/devcafe/verify.sh 2>&1)
   status=$?
   case "$status" in
-    0) MATERIAL_GEPRUEFT=ja ;;
-    10) MATERIAL_URSACHE=$ausgabe ;;
-    *) MATERIAL_URSACHE="Das Zertifikat ließ sich nicht prüfen: $(echo "$ausgabe" | tail -n 1)" ;;
+    0) MATERIAL_CHECKED=yes ;;
+    10) MATERIAL_CAUSE=$output ;;
+    *) MATERIAL_CAUSE="Das Zertifikat ließ sich nicht prüfen: $(echo "$output" | tail -n 1)" ;;
   esac
 }
 
-melde_material() {
-  case "$MATERIAL_URSACHE" in
-    "Zertifikat fehlt"*) ursache "$MATERIAL_URSACHE" "demo/demo.sh setup" ;;
-    "Rechte zu offen"*) ursache "$MATERIAL_URSACHE" "chmod 700 '$LOKAL' '$MATERIAL' && chmod 600 '$MATERIAL'/*" ;;
+report_material() {
+  case "$MATERIAL_CAUSE" in
+    "Zertifikat fehlt"*) cause "$MATERIAL_CAUSE" "demo/demo.sh setup" ;;
+    "Rechte zu offen"*) cause "$MATERIAL_CAUSE" "chmod 700 '$LOCAL_DIR' '$MATERIAL' && chmod 600 '$MATERIAL'/*" ;;
     *)
-      ursache "$MATERIAL_URSACHE" "demo/demo.sh setup --neu ersetzt alles." \
+      cause "$MATERIAL_CAUSE" "demo/demo.sh setup --new ersetzt alles." \
         "Die neue Zertifizierungsstelle muss danach erneut als vertrauenswürdig eingetragen werden."
       ;;
   esac
 }
 
-pruefe_material() {
-  untersuche_material
-  if [ -n "$MATERIAL_URSACHE" ]; then
-    melde_material
-  elif [ "$DOCKER_DA" = ja ] && ! image_da; then
-    ursache "Das Image zum Prüfen des Zertifikats fehlt ($IMAGE)." "demo/demo.sh setup (behält vorhandenes Material)"
+check_material() {
+  inspect_material
+  if [ -n "$MATERIAL_CAUSE" ]; then
+    report_material
+  elif [ "$DOCKER_DA" = yes ] && ! image_exists; then
+    cause "Das Image zum Prüfen des Zertifikats fehlt ($IMAGE)." "demo/demo.sh setup (behält vorhandenes Material)"
   fi
 }
 
-# ---------- Vertrauen ----------
-vertrauensart() { # Linux: Wie der Speicher des Systems verwaltet wird: fedora, arch oder debian
-  if [ -n "$VERTRAUENSART" ]; then echo "$VERTRAUENSART"
+# ---------- Trust ----------
+trust_kind() { # Linux: how the system store is managed: fedora, arch or debian
+  if [ -n "$TRUST_KIND" ]; then echo "$TRUST_KIND"
   elif [ -d /etc/pki/ca-trust/source/anchors ]; then echo fedora
   elif [ -d /etc/ca-certificates/trust-source/anchors ]; then echo arch
   else echo debian
   fi
 }
-braucht_ca_kopie() { [ "$PLATTFORM" = linux ] && [ "$(vertrauensart)" = arch ]; }
-ca_kopie() { # Name der Zertifizierungsstelle: Ablage ihres öffentlichen Zertifikats
-  printf '%s/%s.crt' "$RUECKBAU" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9.-' '_')"
+needs_ca_copy() { [ "$PLATFORM" = linux ] && [ "$(trust_kind)" = arch ]; }
+ca_copy() { # name of the certificate authority: location of its public certificate
+  printf '%s/%s.crt' "$TEARDOWN_DIR" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9.-' '_')"
 }
-# Arch entfernt Vertrauen nur anhand der Zertifikatsdatei. Sie muss "setup --neu" und "remove" überdauern.
-merke_ca() {
-  braucht_ca_kopie || return 0
+# Arch removes trust only by means of the certificate file. It has to survive "setup --new" and "remove".
+remember_ca() {
+  needs_ca_copy || return 0
   [ -s "$MATERIAL/ca.crt" ] && [ -s "$MATERIAL/ca-name" ] || return 0
-  local ziel
-  ziel=$(ca_kopie "$(cat "$MATERIAL/ca-name")")
-  if ! { mkdir -p "$RUECKBAU" && chmod 700 "$RUECKBAU" && cp "$MATERIAL/ca.crt" "$ziel" && chmod 600 "$ziel"; }; then
-    ursache "Das Zertifikat für den Rückbau ließ sich nicht nach $RUECKBAU kopieren." "Schreibrechte und Platz in $LOKAL prüfen."
+  local target
+  target=$(ca_copy "$(cat "$MATERIAL/ca-name")")
+  if ! { mkdir -p "$TEARDOWN_DIR" && chmod 700 "$TEARDOWN_DIR" && cp "$MATERIAL/ca.crt" "$target" && chmod 600 "$target"; }; then
+    cause "Das Zertifikat für den Rückbau ließ sich nicht nach $TEARDOWN_DIR kopieren." "Schreibrechte und Platz in $LOCAL_DIR prüfen."
     exit 1
   fi
 }
 
-pem_zeilen() { # Datei: je Zertifikat eine Zeile
+pem_lines() { # file: one line per certificate
   awk '/BEGIN CERTIFICATE/ { b = ""; f = 1; next } /END CERTIFICATE/ { if (f) print b; f = 0; next }
     f { gsub(/[ \t\r]/, ""); b = b $0 }' "$1"
 }
 
-zeige_vertrauen() { # Zeigt die Befehle zum Eintragen samt Zweck und Wirkung.
+show_trust() { # Shows the commands for adding it, with purpose and effect.
   local ca=$MATERIAL/ca.crt name
   name=$(cat "$MATERIAL/ca-name" 2>/dev/null)
   echo "Zweck: Browser und Werkzeuge nehmen das Zertifikat der Demo ohne Warnung an."
   echo "Wirkung: Dein Rechner vertraut der Stelle \"$name\", nur für app.example.com und login.example.com"
   echo "(samt Unterdomänen), höchstens 90 Tage. Ihr Schlüssel ist bereits gelöscht."
-  case "$PLATTFORM" in
+  case "$PLATFORM" in
     macos)
       echo "  macOS (Safari, Chrome, Edge, Firefox):"
       echo "    security add-trusted-cert -r trustRoot -p ssl -k \"\$HOME/Library/Keychains/login.keychain-db\" \"$ca\""
@@ -385,7 +385,7 @@ zeige_vertrauen() { # Zeigt die Befehle zum Eintragen samt Zweck und Wirkung.
       ;;
     *)
       echo "  Linux, Speicher des Systems (curl und andere Werkzeuge):"
-      case "$(vertrauensart)" in
+      case "$(trust_kind)" in
         fedora) echo "    sudo cp \"$ca\" /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust" ;;
         arch) echo "    sudo trust anchor --store \"$ca\"" ;;
         *) echo "    sudo cp \"$ca\" /usr/local/share/ca-certificates/devcafe-demo.crt && sudo update-ca-certificates" ;;
@@ -395,7 +395,7 @@ zeige_vertrauen() { # Zeigt die Befehle zum Eintragen samt Zweck und Wirkung.
       echo "    Ohne certutil: chrome://certificate-manager öffnen und $ca als vertrauenswürdige Zertifizierungsstelle importieren."
       ;;
   esac
-  case "$PLATTFORM" in
+  case "$PLATFORM" in
     linux)
       echo "  Firefox nutzt einen eigenen Speicher: Einstellungen > Datenschutz & Sicherheit > Zertifikate anzeigen >"
       echo "    Zertifizierungsstellen > Importieren: $ca, \"Dieser CA vertrauen, um Websites zu identifizieren\"."
@@ -407,10 +407,10 @@ zeige_vertrauen() { # Zeigt die Befehle zum Eintragen samt Zweck und Wirkung.
   esac
 }
 
-zeige_rueckbau_vertrauen() { # Name der Zertifizierungsstelle
+show_trust_teardown() { # name of the certificate authority
   local name=$1
   echo "  Vertrauen entfernen (Stelle \"$name\"):"
-  case "$PLATTFORM" in
+  case "$PLATFORM" in
     macos)
       echo "    security delete-certificate -c \"$name\" -t \"\$HOME/Library/Keychains/login.keychain-db\""
       ;;
@@ -418,11 +418,11 @@ zeige_rueckbau_vertrauen() { # Name der Zertifizierungsstelle
       echo "    PowerShell unter Windows: certutil -user -delstore Root \"$name\""
       ;;
     *)
-      case "$(vertrauensart)" in
+      case "$(trust_kind)" in
         fedora) echo "    sudo rm /etc/pki/ca-trust/source/anchors/devcafe-demo.crt && sudo update-ca-trust" ;;
         arch)
-          if [ -s "$(ca_kopie "$name")" ]; then
-            echo "    sudo trust anchor --remove \"$(ca_kopie "$name")\""
+          if [ -s "$(ca_copy "$name")" ]; then
+            echo "    sudo trust anchor --remove \"$(ca_copy "$name")\""
           else
             echo "    Die Zertifikatsdatei liegt nicht mehr vor. Mit \"trust list\" die Adresse (pkcs11:...) der Stelle suchen,"
             echo "    dann: sudo trust anchor --remove \"<Adresse>\""
@@ -436,261 +436,261 @@ zeige_rueckbau_vertrauen() { # Name der Zertifizierungsstelle
   esac
 }
 
-zeige_rueckbau_hosts() {
+show_hosts_teardown() {
   echo "  Hosts-Eintrag entfernen:"
-  case "$PLATTFORM" in
+  case "$PLATFORM" in
     macos | linux)
-      echo "    sudo sed -i.devcafe-sicherung '/$MARKE\$/d' /etc/hosts"
-      echo "    sudo rm /etc/hosts.devcafe-sicherung   (die dabei angelegte Sicherung)"
+      echo "    sudo sed -i.devcafe-backup '/$MARKER\$/d' /etc/hosts"
+      echo "    sudo rm /etc/hosts.devcafe-backup   (die dabei angelegte Sicherung)"
       ;;
     wsl)
-      echo "    sudo sed -i.devcafe-sicherung '/$MARKE\$/d' /etc/hosts"
-      echo "    sudo rm /etc/hosts.devcafe-sicherung   (die dabei angelegte Sicherung)"
-      echo "    PowerShell als Administrator: \$h=\"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\"; (Get-Content \$h) | Where-Object { \$_ -notmatch '$MARKE\$' } | Set-Content \$h"
+      echo "    sudo sed -i.devcafe-backup '/$MARKER\$/d' /etc/hosts"
+      echo "    sudo rm /etc/hosts.devcafe-backup   (die dabei angelegte Sicherung)"
+      echo "    PowerShell als Administrator: \$h=\"\$env:SystemRoot\\System32\\drivers\\etc\\hosts\"; (Get-Content \$h) | Where-Object { \$_ -notmatch '$MARKER\$' } | Set-Content \$h"
       ;;
   esac
 }
 
-pruefe_vertrauen() {
-  # Bei fehlendem oder unbrauchbarem Zertifikat ist die Ursache schon genannt.
-  [ -z "$MATERIAL_URSACHE" ] && [ -r "$MATERIAL/ca.crt" ] || return 0
-  local name datei="" kandidat ergebnis=unbekannt
+check_trust() {
+  # If the certificate is missing or unusable, the cause has already been named.
+  [ -z "$MATERIAL_CAUSE" ] && [ -r "$MATERIAL/ca.crt" ] || return 0
+  local name file="" candidate result=unknown
   name=$(cat "$MATERIAL/ca-name" 2>/dev/null)
-  case "$PLATTFORM" in
+  case "$PLATFORM" in
     macos)
       if command -v security >/dev/null 2>&1; then
-        ergebnis=nein
-        security verify-cert -c "$MATERIAL/server.crt" -p ssl -s app.example.com >/dev/null 2>&1 && ergebnis=ja
+        result=no
+        security verify-cert -c "$MATERIAL/server.crt" -p ssl -s app.example.com >/dev/null 2>&1 && result=yes
       fi
       ;;
     wsl)
       if command -v certutil.exe >/dev/null 2>&1; then
-        ergebnis=nein
-        { certutil.exe -user -store Root "$name" || certutil.exe -store Root "$name"; } >/dev/null 2>&1 && ergebnis=ja
+        result=no
+        { certutil.exe -user -store Root "$name" || certutil.exe -store Root "$name"; } >/dev/null 2>&1 && result=yes
       fi
       ;;
     *)
-      for kandidat in "$VERTRAUENSDATEI" /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
-        if [ -n "$kandidat" ] && [ -r "$kandidat" ]; then
-          datei=$kandidat
+      for candidate in "$TRUST_FILE" /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
+        if [ -n "$candidate" ] && [ -r "$candidate" ]; then
+          file=$candidate
           break
         fi
       done
-      if [ -n "$datei" ]; then
-        ergebnis=nein
-        pem_zeilen "$datei" | grep -qxF "$(pem_zeilen "$MATERIAL/ca.crt")" && ergebnis=ja
+      if [ -n "$file" ]; then
+        result=no
+        pem_lines "$file" | grep -qxF "$(pem_lines "$MATERIAL/ca.crt")" && result=yes
       fi
       ;;
   esac
-  case "$ergebnis" in
-    nein)
-      ursache "Das Zertifikat ist im Speicher des Systems nicht als vertrauenswürdig eingetragen." \
+  case "$result" in
+    no)
+      cause "Das Zertifikat ist im Speicher des Systems nicht als vertrauenswürdig eingetragen." \
         "Die folgenden Befehle selbst ausführen:"
-      zeige_vertrauen >&2
+      show_trust >&2
       ;;
-    unbekannt)
+    unknown)
       echo "Hinweis: Ob der Rechner dem Zertifikat vertraut, lässt sich hier nicht prüfen." >&2
-      zeige_vertrauen >&2
+      show_trust >&2
       ;;
   esac
 }
 
 # ---------- setup ----------
-NEU_DIR=""
-ALT_DIR=""
-ANGELEGT=nein
-raeume_setup_auf() {
-  # Zwischen den zwei Umbenennungen abgebrochen: das alte Material zurückholen.
-  if [ -n "$ALT_DIR" ] && [ -d "$ALT_DIR" ] && [ ! -e "$MATERIAL" ]; then mv "$ALT_DIR" "$MATERIAL"; fi
-  [ -n "$NEU_DIR" ] && rm -rf "$NEU_DIR"
-  [ -n "$ALT_DIR" ] && rm -rf "$ALT_DIR"
-  [ "$ANGELEGT" = ja ] && rmdir "$LOKAL" 2>/dev/null
+NEW_DIR=""
+OLD_DIR=""
+CREATED=no
+cleanup_setup() {
+  # Aborted between the two renames: bring back the old material.
+  if [ -n "$OLD_DIR" ] && [ -d "$OLD_DIR" ] && [ ! -e "$MATERIAL" ]; then mv "$OLD_DIR" "$MATERIAL"; fi
+  [ -n "$NEW_DIR" ] && rm -rf "$NEW_DIR"
+  [ -n "$OLD_DIR" ] && rm -rf "$OLD_DIR"
+  [ "$CREATED" = yes ] && rmdir "$LOCAL_DIR" 2>/dev/null
   return 0
 }
 
-baue_image() {
-  local ausgabe
-  if ! ausgabe=$(docker build --pull=false -q -t "$IMAGE" "$ZERT_DIR" 2>&1); then
-    printf '%s\n' "$ausgabe" | tail -n 15 >&2
-    ursache "Das Image zum Erzeugen des Zertifikats ließ sich nicht bauen." \
+build_image() {
+  local output
+  if ! output=$(docker build --pull=false -q -t "$IMAGE" "$CERT_DIR" 2>&1); then
+    printf '%s\n' "$output" | tail -n 15 >&2
+    cause "Das Image zum Erzeugen des Zertifikats ließ sich nicht bauen." \
       "Meldung oben prüfen. Beim ersten Mal braucht setup eine Internetverbindung."
     exit 1
   fi
 }
 
-baue_dienste() {
-  local ausgabe
-  if ! ausgabe=$(dc build 2>&1); then
-    printf '%s\n' "$ausgabe" | tail -n 20 >&2
-    ursache "Die Images der Dienste ließen sich nicht bauen." \
+build_services() {
+  local output
+  if ! output=$(dc build 2>&1); then
+    printf '%s\n' "$output" | tail -n 20 >&2
+    cause "Die Images der Dienste ließen sich nicht bauen." \
       "Meldung oben prüfen. Beim ersten Mal braucht setup eine Internetverbindung."
     exit 1
   fi
 }
 
-verlange_keine_container() {
+require_no_containers() {
   local ids
-  if ! ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJEKT"); then
-    ursache "Docker konnte die Container der Demo nicht auflisten." "Meldung oben beheben und erneut versuchen."
+  if ! ids=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); then
+    cause "Docker konnte die Container der Demo nicht auflisten." "Meldung oben beheben und erneut versuchen."
     exit 1
   fi
   [ -z "$ids" ] && return 0
-  ursache "Es gibt noch Container der Demo. Sie würden weiter das bisherige Zertifikat ausliefern." \
+  cause "Es gibt noch Container der Demo. Sie würden weiter das bisherige Zertifikat ausliefern." \
     "demo/demo.sh stop, danach setup erneut ausführen."
   exit 1
 }
 
-befehl_setup() {
-  local neu=nein alter_name="" rest
+command_setup() {
+  local new=no old_name="" rest
   case "$#:${1:-}" in
     0:) ;;
-    1:--neu) neu=ja ;;
-    *) aufruf >&2; exit 2 ;;
+    1:--new) new=yes ;;
+    *) usage >&2; exit 2 ;;
   esac
-  pruefe_docker
-  pruefe_compose
-  [ "$ANZAHL" -eq 0 ] || exit 1
-  ermittle_benutzer
-  # Neues Material unter vorhandenen Containern: Sie lieferten weiter das alte Zertifikat aus.
-  if [ "$neu" = ja ] || [ ! -d "$MATERIAL" ]; then
-    verlange_keine_container
+  check_docker
+  check_compose
+  [ "$CAUSE_COUNT" -eq 0 ] || exit 1
+  detect_user
+  # New material under existing containers: they would keep serving the old certificate.
+  if [ "$new" = yes ] || [ ! -d "$MATERIAL" ]; then
+    require_no_containers
   fi
   [ "$(id -u)" -eq 0 ] && echo "Hinweis: Als root ausgeführt. Die Dateien gehören dann root; besser als normaler Benutzer." >&2
   echo "Baue das Image für die Zertifikate ..."
-  baue_image
-  # Jetzt, mit Netzwerk: start lädt und baut nichts nach.
+  build_image
+  # Now, with network: start downloads and builds nothing afterwards.
   echo "Baue die Images der Dienste (beim ersten Mal einige Minuten) ..."
-  baue_dienste
+  build_services
 
-  # Reste eines hart abgebrochenen Laufs, dessen Prozess nicht mehr lebt.
-  for rest in "$LOKAL"/.neu.* "$LOKAL"/.alt.*; do
+  # Leftovers of a hard aborted run whose process is no longer alive.
+  for rest in "$LOCAL_DIR"/.new.* "$LOCAL_DIR"/.old.*; do
     [ -d "$rest" ] && ! kill -0 "${rest##*.}" 2>/dev/null && rm -rf "$rest"
   done
 
-  if [ -d "$MATERIAL" ] && [ "$neu" = nein ]; then
-    untersuche_material
-    if [ -z "$MATERIAL_URSACHE" ]; then
+  if [ -d "$MATERIAL" ] && [ "$new" = no ]; then
+    inspect_material
+    if [ -z "$MATERIAL_CAUSE" ]; then
       echo "Zertifikat und Geheimnisse sind vorhanden und gültig; alles bleibt erhalten ($MATERIAL)."
-      merke_ca
-      zeige_anleitung
+      remember_ca
+      show_instructions
       return 0
     fi
-    melde_material
+    report_material
     exit 1
   fi
-  [ -r "$MATERIAL/ca-name" ] && alter_name=$(cat "$MATERIAL/ca-name")
+  [ -r "$MATERIAL/ca-name" ] && old_name=$(cat "$MATERIAL/ca-name")
 
-  trap raeume_setup_auf EXIT
+  trap cleanup_setup EXIT
   trap 'exit 130' INT TERM HUP
-  [ -d "$LOKAL" ] || ANGELEGT=ja
-  mkdir -p "$LOKAL" && chmod 700 "$LOKAL" || exit 1
-  NEU_DIR=$LOKAL/.neu.$$
-  rm -rf "$NEU_DIR"
-  mkdir "$NEU_DIR" || exit 1
-  # Manche Dateisysteme (etwa Windows-Laufwerke in WSL2) ignorieren Rechte: dann gar nichts erzeugen.
-  if [ "$(rechte "$LOKAL")" != drwx------ ]; then
-    ursache "In $LOKAL lassen sich die Dateirechte nicht einschränken." \
+  [ -d "$LOCAL_DIR" ] || CREATED=yes
+  mkdir -p "$LOCAL_DIR" && chmod 700 "$LOCAL_DIR" || exit 1
+  NEW_DIR=$LOCAL_DIR/.new.$$
+  rm -rf "$NEW_DIR"
+  mkdir "$NEW_DIR" || exit 1
+  # Some file systems (such as Windows drives in WSL2) ignore permissions: then generate nothing at all.
+  if [ "$(permissions "$LOCAL_DIR")" != drwx------ ]; then
+    cause "In $LOCAL_DIR lassen sich die Dateirechte nicht einschränken." \
       "Das Projekt in ein Linux-Dateisystem legen (unter WSL2 nicht unter /mnt/c)."
     exit 1
   fi
 
   echo "Erzeuge Zertifikat und Geheimnisse (ohne Netzwerk) ..."
-  if ! eingeschraenkt --network none \
-    --tmpfs "/arbeit:rw,noexec,nosuid,nodev,size=16m,mode=0700,uid=${BENUTZER%:*},gid=${BENUTZER#*:}" -w /arbeit \
-    --mount "type=bind,src=$NEU_DIR,dst=/ausgabe" "$IMAGE" /opt/devcafe/erzeugen.sh; then
-    ursache "Zertifikat und Geheimnisse ließen sich nicht erzeugen." "Meldung oben prüfen und demo/demo.sh setup erneut ausführen."
+  if ! restricted_run --network none \
+    --tmpfs "/work:rw,noexec,nosuid,nodev,size=16m,mode=0700,uid=${RUN_USER%:*},gid=${RUN_USER#*:}" -w /work \
+    --mount "type=bind,src=$NEW_DIR,dst=/output" "$IMAGE" /opt/devcafe/generate.sh; then
+    cause "Zertifikat und Geheimnisse ließen sich nicht erzeugen." "Meldung oben prüfen und demo/demo.sh setup erneut ausführen."
     exit 1
   fi
-  for rest in $MATERIAL_DATEIEN; do
-    if [ ! -s "$NEU_DIR/$rest" ]; then
-      ursache "Die Erzeugung ist unvollständig, es fehlt $rest." "demo/demo.sh setup erneut ausführen."
+  for rest in $MATERIAL_FILES; do
+    if [ ! -s "$NEW_DIR/$rest" ]; then
+      cause "Die Erzeugung ist unvollständig, es fehlt $rest." "demo/demo.sh setup erneut ausführen."
       exit 1
     fi
   done
 
-  # Das alte Zertifikat vor dem Ersetzen aufheben, falls der Rückbau es braucht.
-  merke_ca
-  # Erst jetzt an den Zielort: Ein Verzeichnis wird in einem Schritt umbenannt.
+  # Keep the old certificate before replacing it, in case the teardown needs it.
+  remember_ca
+  # Only now to the destination: a directory is renamed in one step.
   if [ -e "$MATERIAL" ]; then
-    ALT_DIR=$LOKAL/.alt.$$
-    mv "$MATERIAL" "$ALT_DIR" || exit 1
+    OLD_DIR=$LOCAL_DIR/.old.$$
+    mv "$MATERIAL" "$OLD_DIR" || exit 1
   fi
-  [ ! -e "$MATERIAL" ] && mv "$NEU_DIR" "$MATERIAL" || exit 1
-  ANGELEGT=nein
+  [ ! -e "$MATERIAL" ] && mv "$NEW_DIR" "$MATERIAL" || exit 1
+  CREATED=no
   echo "Fertig: $MATERIAL (nur für deinen Benutzer lesbar). Geheimnisse werden nicht angezeigt."
-  if [ -n "$alter_name" ]; then
+  if [ -n "$old_name" ]; then
     echo
     echo "Ersetzt. Die neue Zertifizierungsstelle muss erneut als vertrauenswürdig eingetragen werden."
     echo "Die alte zuvor entfernen, falls sie eingetragen ist:"
-    zeige_rueckbau_vertrauen "$alter_name"
+    show_trust_teardown "$old_name"
   fi
-  merke_ca
-  zeige_anleitung
+  remember_ca
+  show_instructions
 }
 
-zeige_anleitung() {
+show_instructions() {
   echo
   echo "Diese Schritte führst du selbst aus; demo.sh ändert weder Hosts-Datei noch Zertifikatsspeicher."
   echo
   echo "1. Hosts-Eintrag (Zweck: die zwei Namen zeigen auf diesen Rechner; die echten Adressen sind solange nicht erreichbar)"
-  case "$PLATTFORM" in
+  case "$PLATFORM" in
     wsl)
-      echo "  In WSL2: $(hosts_abhilfe linux)"
-      echo "  Unter Windows: $(hosts_abhilfe windows)"
+      echo "  In WSL2: $(hosts_remedy linux)"
+      echo "  Unter Windows: $(hosts_remedy windows)"
       ;;
-    *) echo "  $(hosts_abhilfe "$PLATTFORM")" ;;
+    *) echo "  $(hosts_remedy "$PLATFORM")" ;;
   esac
   echo
   echo "2. Zertifikat als vertrauenswürdig eintragen"
-  zeige_vertrauen
+  show_trust
   echo
   echo "Rückbau, wenn du die Demo nicht mehr brauchst:"
-  zeige_rueckbau_hosts
-  zeige_rueckbau_vertrauen "$(cat "$MATERIAL/ca-name")"
+  show_hosts_teardown
+  show_trust_teardown "$(cat "$MATERIAL/ca-name")"
   echo "  Danach: demo/demo.sh remove"
 }
 
 # ---------- start, stop, remove ----------
-# Logauszüge ohne Geheimnisse, Codes und Tokens.
-schwaerze() {
-  local zeile eins="" zwei=""
-  [ -r "$MATERIAL/client-secret" ] && eins=$(<"$MATERIAL/client-secret")
-  [ -r "$MATERIAL/admin-passwort" ] && zwei=$(<"$MATERIAL/admin-passwort")
-  while IFS= read -r zeile; do
-    [ -n "$eins" ] && zeile=${zeile//"$eins"/***}
-    [ -n "$zwei" ] && zeile=${zeile//"$zwei"/***}
-    printf '%s\n' "$zeile"
+# Log excerpts without secrets, codes and tokens.
+redact() {
+  local line secret_one="" secret_two=""
+  [ -r "$MATERIAL/client-secret" ] && secret_one=$(<"$MATERIAL/client-secret")
+  [ -r "$MATERIAL/admin-password" ] && secret_two=$(<"$MATERIAL/admin-password")
+  while IFS= read -r line; do
+    [ -n "$secret_one" ] && line=${line//"$secret_one"/***}
+    [ -n "$secret_two" ] && line=${line//"$secret_two"/***}
+    printf '%s\n' "$line"
   done | sed -E 's/((password|passwort|secret|token|code|session_code|id_token_hint)=)[^&" ]+/\1***/g; s/eyJ[A-Za-z0-9._-]+/***/g'
 }
 
-staende() {
-  local dienst
-  for dienst in $DIENSTE; do printf '%s %s  ' "$dienst" "$(zustand "$dienst")"; done
+service_states() {
+  local service
+  for service in $SERVICES; do printf '%s %s  ' "$service" "$(service_state "$service")"; done
 }
-alle_gesund() {
-  local dienst
-  for dienst in $DIENSTE; do [ "$(zustand "$dienst")" = healthy ] || return 1; done
+all_healthy() {
+  local service
+  for service in $SERVICES; do [ "$(service_state "$service")" = healthy ] || return 1; done
 }
-vorhandene() {
-  local dienst
-  for dienst in $DIENSTE; do container_von "$dienst"; done
+existing_containers() {
+  local service
+  for service in $SERVICES; do container_of "$service"; done
 }
 
-# "compose down" mit gemeldetem Fehlschlag.
-entferne_container() {
-  local ausgabe
-  ausgabe=$(dc down --remove-orphans 2>&1) && return 0
-  printf '%s\n' "$ausgabe" | tail -n 8 | schwaerze | sed 's/^/    /' >&2
-  ursache "Die Container der Demo ließen sich nicht entfernen." \
+# "compose down" with reported failure.
+remove_containers() {
+  local output
+  output=$(dc down --remove-orphans 2>&1) && return 0
+  printf '%s\n' "$output" | tail -n 8 | redact | sed 's/^/    /' >&2
+  cause "Die Container der Demo ließen sich nicht entfernen." \
     "Meldung oben beheben, dann demo/demo.sh stop ausführen."
   return 1
 }
 
 START_PID=""
-START_PROTOKOLL=""
-# Beendet "compose up" und wartet darauf: Sonst legt es während "compose down" noch Container an.
-# TERM, weil Hintergrundprozesse eines Skripts INT ignorieren.
-beende_start() {
+START_LOG=""
+# Ends "compose up" and waits for it: otherwise it would still create containers during "compose down". TERM, because
+# background processes of a script ignore INT.
+stop_start() {
   [ -n "$START_PID" ] || return 0
   local i=0
   kill -TERM "$START_PID" 2>/dev/null
@@ -702,241 +702,241 @@ beende_start() {
   wait "$START_PID" 2>/dev/null
   START_PID=""
 }
-brich_start_ab() {
-  # Ein zweites Signal soll das Aufräumen nicht unterbrechen.
+abort_start() {
+  # A second signal shall not interrupt the cleanup.
   trap '' INT TERM HUP
   echo "Abgebrochen; entferne die gestarteten Container ..." >&2
-  beende_start
-  entferne_container
-  rm -f "$START_PROTOKOLL"
+  stop_start
+  remove_containers
+  rm -f "$START_LOG"
   exit 130
 }
 
-melde_start_fehler() { # abgelaufen=ja|nein
-  local dienst stand genannt=nein
-  if [ "$1" = ja ]; then
-    echo "URSACHE: Nach $ZEITLIMIT s nicht bereit." >&2
+report_start_failure() { # timed_out=yes|no
+  local service state named=no
+  if [ "$1" = yes ]; then
+    echo "URSACHE: Nach $START_TIMEOUT s nicht bereit." >&2
   else
     echo "URSACHE: Die Dienste ließen sich nicht starten." >&2
   fi
-  # Zuerst den Dienst nennen, an dem es hängt.
-  for dienst in $DIENSTE; do
-    stand=$(zustand "$dienst")
-    [ "$stand" = healthy ] && continue
-    echo "Dienst $dienst ist nicht bereit (Zustand: $stand)." >&2
-    echo "Logauszug (Dienst $dienst):" >&2
-    dc logs --no-color --no-log-prefix --tail 20 "$dienst" 2>&1 | schwaerze | sed 's/^/    /' >&2
-    genannt=ja
+  # Name the service it is stuck on first.
+  for service in $SERVICES; do
+    state=$(service_state "$service")
+    [ "$state" = healthy ] && continue
+    echo "Dienst $service ist nicht bereit (Zustand: $state)." >&2
+    echo "Logauszug (Dienst $service):" >&2
+    dc logs --no-color --no-log-prefix --tail 20 "$service" 2>&1 | redact | sed 's/^/    /' >&2
+    named=yes
     break
   done
-  if [ "$genannt" = nein ] || [ "$1" = nein ]; then
+  if [ "$named" = no ] || [ "$1" = no ]; then
     echo "Meldung von Docker Compose:" >&2
-    tail -n 8 "$START_PROTOKOLL" | schwaerze | sed 's/^/    /' >&2
+    tail -n 8 "$START_LOG" | redact | sed 's/^/    /' >&2
   fi
   echo "  ABHILFE: Meldung oben beheben und demo/demo.sh start erneut ausführen." >&2
 }
 
-starte_dienste() {
-  local beginn=$SECONDS gemeldet=0 dauer abgelaufen=nein status=0
-  START_PROTOKOLL=$(mktemp "${TMPDIR:-/tmp}/devcafe-start.XXXXXX") || exit 1
-  trap brich_start_ab INT TERM HUP
-  echo "Starte die Dienste (höchstens $ZEITLIMIT s) ..."
-  dc_ersetze up -d --pull never --no-build --remove-orphans --wait --wait-timeout "$ZEITLIMIT" >"$START_PROTOKOLL" 2>&1 &
+start_services() {
+  local started=$SECONDS reported=0 elapsed timed_out=no status=0
+  START_LOG=$(mktemp "${TMPDIR:-/tmp}/devcafe-start.XXXXXX") || exit 1
+  trap abort_start INT TERM HUP
+  echo "Starte die Dienste (höchstens $START_TIMEOUT s) ..."
+  dc_exec up -d --pull never --no-build --remove-orphans --wait --wait-timeout "$START_TIMEOUT" >"$START_LOG" 2>&1 &
   START_PID=$!
   while kill -0 "$START_PID" 2>/dev/null; do
     sleep 1
-    dauer=$((SECONDS - beginn))
-    # --wait-timeout gilt nicht für das Warten auf abhängige Dienste, deshalb zusätzlich eine eigene Grenze.
-    if [ "$dauer" -ge "$ZEITLIMIT" ]; then
-      abgelaufen=ja
-      beende_start
+    elapsed=$((SECONDS - started))
+    # --wait-timeout does not apply to waiting for dependent services, therefore an own limit in addition.
+    if [ "$elapsed" -ge "$START_TIMEOUT" ]; then
+      timed_out=yes
+      stop_start
       break
     fi
-    if [ $((dauer - gemeldet)) -ge 5 ]; then
-      gemeldet=$dauer
-      echo "  ... $dauer s: $(staende)"
+    if [ $((elapsed - reported)) -ge 5 ]; then
+      reported=$elapsed
+      echo "  ... $elapsed s: $(service_states)"
     fi
   done
   if [ -n "$START_PID" ]; then
     wait "$START_PID" || status=$?
     START_PID=""
   fi
-  if [ "$abgelaufen" = ja ] || [ "$status" -ne 0 ]; then
-    melde_start_fehler "$abgelaufen"
-    entferne_container
-    rm -f "$START_PROTOKOLL"
+  if [ "$timed_out" = yes ] || [ "$status" -ne 0 ]; then
+    report_start_failure "$timed_out"
+    remove_containers
+    rm -f "$START_LOG"
     exit 1
   fi
   trap - INT TERM HUP
-  rm -f "$START_PROTOKOLL"
-  echo "Bereit nach $((SECONDS - beginn)) s."
-  zeige_bereit
+  rm -f "$START_LOG"
+  echo "Bereit nach $((SECONDS - started)) s."
+  show_ready
 }
 
-# Dienste, deren Container nicht das zuletzt gebaute Image nutzen.
-veraltete_dienste() {
-  local dienst
-  for dienst in $DIENSTE; do
-    [ "$(docker inspect -f '{{.Image}}' "$(container_von "$dienst")" 2>/dev/null)" = \
-      "$(docker image inspect -f '{{.Id}}' "devcafe-demo/$dienst:lokal" 2>/dev/null)" ] || printf ' %s' "$dienst"
+# Services whose containers do not use the most recently built image.
+outdated_services() {
+  local service
+  for service in $SERVICES; do
+    [ "$(docker inspect -f '{{.Image}}' "$(container_of "$service")" 2>/dev/null)" = \
+      "$(docker image inspect -f '{{.Id}}' "devcafe-demo/$service:local" 2>/dev/null)" ] || printf ' %s' "$service"
   done
 }
 
-zeige_bereit() {
+show_ready() {
   echo "  Identity Server: https://login.example.com/realms/devcafe (Benutzer siehe demo/keycloak/README.md)"
   echo "  https://app.example.com zeigt die vorläufige Testseite aus T-022; Library und Client folgen."
   echo "  Beenden mit: demo/demo.sh stop"
 }
 
-befehl_start() {
-  local rechner=ja laeuft="" veraltet=""
+command_start() {
+  local host_check=yes running="" outdated=""
   case "$#:${1:-}" in
     0:) ;;
-    1:--ohne-rechnerpruefung) rechner=nein ;;
-    *) aufruf >&2; exit 2 ;;
+    1:--skip-host-check) host_check=no ;;
+    *) usage >&2; exit 2 ;;
   esac
-  pruefe_docker
-  pruefe_compose
-  [ "$DOCKER_DA" = ja ] && ermittle_benutzer
-  pruefe_einstellungen
-  if [ "$rechner" = ja ]; then
-    pruefe_hosts
+  check_docker
+  check_compose
+  [ "$DOCKER_DA" = yes ] && detect_user
+  check_settings
+  if [ "$host_check" = yes ]; then
+    check_hosts
   else
-    echo "WARNUNG: --ohne-rechnerpruefung: Hosts-Eintrag und Vertrauen in das Zertifikat werden NICHT geprüft." >&2
+    echo "WARNUNG: --skip-host-check: Hosts-Eintrag und Vertrauen in das Zertifikat werden NICHT geprüft." >&2
     echo "WARNUNG: Ein Browser auf diesem Rechner erreicht die Demo so womöglich nicht. Nur für automatische Tests." >&2
   fi
-  eigener_eingang || pruefe_port
-  pruefe_material
-  pruefe_images
-  [ "$rechner" = ja ] && pruefe_vertrauen
-  if [ "$ANZAHL" -gt 0 ]; then
-    echo "Start abgebrochen: $ANZAHL Voraussetzung(en) fehlen." >&2
+  own_gateway || check_port
+  check_material
+  check_images
+  [ "$host_check" = yes ] && check_trust
+  if [ "$CAUSE_COUNT" -gt 0 ]; then
+    echo "Start abgebrochen: $CAUSE_COUNT Voraussetzung(en) fehlen." >&2
     exit 1
   fi
-  if [ "$MATERIAL_GEPRUEFT" != ja ]; then
+  if [ "$MATERIAL_CHECKED" != yes ]; then
     echo "Start abgebrochen: Das Zertifikat wurde nicht geprüft." >&2
     exit 1
   fi
   echo "Alle Voraussetzungen sind erfüllt."
-  [ "$rechner" = ja ] && [ "$PLATTFORM" = linux ] &&
+  [ "$host_check" = yes ] && [ "$PLATFORM" = linux ] &&
     echo "Hinweis: Chrome und Firefox nutzen eigene Speicher, die nicht geprüft werden (siehe demo/demo.sh setup)."
-  # Der Testmodus ersetzt Prüfquellen: Er darf nie Dienste starten.
-  if [ "$TESTMODUS" = ja ]; then
+  # Test mode replaces check sources: it must never start services.
+  if [ "$TEST_MODE" = yes ]; then
     echo "Testmodus: Es werden keine Dienste gestartet." >&2
     exit 3
   fi
 
-  if alle_gesund; then
-    laeuft=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(container_von keycloak)" |
-      sed -n 's/^DEMO_ACCESS_TOKEN_SEKUNDEN=//p')
-    if [ "$laeuft" != "$SEKUNDEN" ]; then
-      ursache "Die Demo läuft bereits mit einer Laufzeit von $laeuft s statt $SEKUNDEN s." \
+  if all_healthy; then
+    running=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(container_of keycloak)" |
+      sed -n 's/^DEMO_ACCESS_TOKEN_SECONDS=//p')
+    if [ "$running" != "$TOKEN_SECONDS" ]; then
+      cause "Die Demo läuft bereits mit einer Laufzeit von $running s statt $TOKEN_SECONDS s." \
         "demo/demo.sh stop, danach erneut starten."
       exit 1
     fi
-    veraltet=$(veraltete_dienste)
-    if [ -n "$veraltet" ]; then
-      ursache "Die Demo läuft bereits, aber mit älteren Images:$veraltet. Seit dem Start wurde neu gebaut." \
+    outdated=$(outdated_services)
+    if [ -n "$outdated" ]; then
+      cause "Die Demo läuft bereits, aber mit älteren Images:$outdated. Seit dem Start wurde neu gebaut." \
         "demo/demo.sh stop, danach erneut starten."
       exit 1
     fi
     echo "Die Demo läuft bereits und ist bereit. Neu starten (Ausgangszustand): demo/demo.sh stop, dann start."
-    zeige_bereit
+    show_ready
     return 0
   fi
-  # Reste eines früheren Laufs entfernen, damit der Ausgangszustand sicher ist.
-  if [ -n "$(vorhandene)" ]; then
-    entferne_container || exit 1
+  # Remove leftovers of an earlier run so that the initial state is certain.
+  if [ -n "$(existing_containers)" ]; then
+    remove_containers || exit 1
   fi
-  starte_dienste
+  start_services
 }
 
-befehl_stop() {
-  if [ "$TESTMODUS" = ja ]; then
+command_stop() {
+  if [ "$TEST_MODE" = yes ]; then
     echo "Testmodus: Es werden keine Dienste angehalten."
     return 0
   fi
-  pruefe_docker
-  pruefe_compose
-  [ "$ANZAHL" -eq 0 ] || exit 1
+  check_docker
+  check_compose
+  [ "$CAUSE_COUNT" -eq 0 ] || exit 1
   if ! dc down --remove-orphans; then
-    ursache "Die Dienste ließen sich nicht anhalten." "Meldung oben beheben und erneut versuchen."
+    cause "Die Dienste ließen sich nicht anhalten." "Meldung oben beheben und erneut versuchen."
     exit 1
   fi
   echo "Angehalten. Der nächste Start beginnt wieder im Ausgangszustand."
 }
 
-# Container, Netze und die selbst gebauten Images der Demo entfernen.
-entferne_docker() {
+# Remove containers, networks and the self-built images of the demo.
+remove_docker() {
   local image
-  if [ "$TESTMODUS" = ja ]; then
+  if [ "$TEST_MODE" = yes ]; then
     echo "  Testmodus: Container und Images bleiben unberührt."
     return 0
   fi
   if ! docker version >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-    echo "  Docker ist nicht erreichbar. Später selbst entfernen: docker compose -p $PROJEKT down; docker image rm $IMAGE $IMAGES_DIENSTE"
+    echo "  Docker ist nicht erreichbar. Später selbst entfernen: docker compose -p $PROJECT down; docker image rm $IMAGE $SERVICE_IMAGES"
     return 0
   fi
   dc down --remove-orphans || { echo "Container ließen sich nicht entfernen." >&2; exit 1; }
-  for image in $IMAGES_DIENSTE $IMAGE; do
+  for image in $SERVICE_IMAGES $IMAGE; do
     docker image inspect "$image" >/dev/null 2>&1 || continue
     docker image rm "$image" >/dev/null || { echo "Image $image ließ sich nicht entfernen." >&2; exit 1; }
     echo "  Image entfernt: $image"
   done
 }
 
-befehl_remove() {
-  local name="" eintrag
-  if [ ! -d "$LOKAL" ]; then
-    echo "Nichts zu löschen: $LOKAL gibt es nicht."
+command_remove() {
+  local name="" entry
+  if [ ! -d "$LOCAL_DIR" ]; then
+    echo "Nichts zu löschen: $LOCAL_DIR gibt es nicht."
   fi
   [ -r "$MATERIAL/ca-name" ] && name=$(cat "$MATERIAL/ca-name")
   echo "Container, Netze und Images der Demo:"
-  entferne_docker
-  merke_ca
+  remove_docker
+  remember_ca
   echo "Rückbau von Hand; demo.sh ändert weder Hosts-Datei noch Zertifikatsspeicher:"
-  zeige_rueckbau_hosts
-  local kopie behalten=nein
-  if braucht_ca_kopie; then
-    # Jede je eingetragene Stelle, deren Zertifikat noch aufgehoben ist.
-    for kopie in "$RUECKBAU"/*.crt; do
-      [ -s "$kopie" ] || continue
-      behalten=ja
-      kopie=${kopie##*/}
-      zeige_rueckbau_vertrauen "$(printf '%s' "${kopie%.crt}" | tr '_' ' ')"
+  show_hosts_teardown
+  local copy kept=no
+  if needs_ca_copy; then
+    # Every authority ever added whose certificate is still kept.
+    for copy in "$TEARDOWN_DIR"/*.crt; do
+      [ -s "$copy" ] || continue
+      kept=yes
+      copy=${copy##*/}
+      show_trust_teardown "$(printf '%s' "${copy%.crt}" | tr '_' ' ')"
     done
   fi
-  [ "$behalten" = ja ] || zeige_rueckbau_vertrauen "${name:-DevCafe Demo CA ...}"
-  [ -d "$LOKAL" ] || return 0
+  [ "$kept" = yes ] || show_trust_teardown "${name:-DevCafe Demo CA ...}"
+  [ -d "$LOCAL_DIR" ] || return 0
   echo
-  echo "Ich lösche aus $LOKAL:"
-  # Nur Eigenes löschen: Die Variable DEMO_LOKAL_VERZEICHNIS kann auf ein fremdes Verzeichnis zeigen.
-  for eintrag in "$MATERIAL" "$LOKAL"/.neu.* "$LOKAL"/.alt.*; do
-    [ -e "$eintrag" ] || continue
-    find "$eintrag" -print | sed 's/^/  /'
-    rm -rf "$eintrag"
+  echo "Ich lösche aus $LOCAL_DIR:"
+  # Delete only our own: the variable DEMO_LOCAL_DIR may point to a foreign directory.
+  for entry in "$MATERIAL" "$LOCAL_DIR"/.new.* "$LOCAL_DIR"/.old.*; do
+    [ -e "$entry" ] || continue
+    find "$entry" -print | sed 's/^/  /'
+    rm -rf "$entry"
   done
-  if rmdir "$LOKAL" 2>/dev/null; then
-    echo "  $LOKAL"
+  if rmdir "$LOCAL_DIR" 2>/dev/null; then
+    echo "  $LOCAL_DIR"
     return 0
   fi
-  if [ "$behalten" = ja ]; then
+  if [ "$kept" = yes ]; then
     echo
-    echo "Es bleibt: $RUECKBAU (nur öffentliche Zertifikate, keine Schlüssel). Die Befehle oben brauchen sie."
-    echo "Nach dem Entfernen des Vertrauens selbst löschen: rm -r '$RUECKBAU' && rmdir '$LOKAL'"
-    [ "$(ls -A "$LOKAL")" = rueckbau ] && return 0
+    echo "Es bleibt: $TEARDOWN_DIR (nur öffentliche Zertifikate, keine Schlüssel). Die Befehle oben brauchen sie."
+    echo "Nach dem Entfernen des Vertrauens selbst löschen: rm -r '$TEARDOWN_DIR' && rmdir '$LOCAL_DIR'"
+    [ "$(ls -A "$LOCAL_DIR")" = teardown ] && return 0
   fi
-  echo "Nicht gelöscht, weil nicht von demo.sh angelegt: $(ls -A "$LOKAL" | grep -vx rueckbau | tr '\n' ' ')" >&2
+  echo "Nicht gelöscht, weil nicht von demo.sh angelegt: $(ls -A "$LOCAL_DIR" | grep -vx teardown | tr '\n' ' ')" >&2
   exit 1
 }
 
-befehl=${1:-}
+cmd=${1:-}
 [ $# -gt 0 ] && shift
-case "$befehl" in
-  setup) befehl_setup "$@" ;;
-  start) befehl_start "$@" ;;
-  stop) [ $# -eq 0 ] || { aufruf >&2; exit 2; }; befehl_stop ;;
-  remove) [ $# -eq 0 ] || { aufruf >&2; exit 2; }; befehl_remove ;;
-  -h | --help | help) aufruf ;;
-  *) aufruf >&2; exit 2 ;;
+case "$cmd" in
+  setup) command_setup "$@" ;;
+  start) command_start "$@" ;;
+  stop) [ $# -eq 0 ] || { usage >&2; exit 2; }; command_stop ;;
+  remove) [ $# -eq 0 ] || { usage >&2; exit 2; }; command_remove ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 2 ;;
 esac

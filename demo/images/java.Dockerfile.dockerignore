@@ -1,4 +1,4 @@
-# Erlaubnisliste: nur, was Maven zum Bauen braucht. Nie demo/.local, .git, .logs oder Ergebnisse vom Rechner.
+# Allow list: only what Maven needs to build. Never demo/.local, .git, .logs or results from the machine.
 **
 !pom.xml
 !mvnw
