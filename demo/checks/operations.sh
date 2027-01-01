@@ -7,6 +7,9 @@
 # administrator rights: curl resolves the names with --resolve and verifies the certificate with --cacert.
 # Own material, own Compose project name; demo/.local/material stays untouched. If a demo is already running, the
 # check aborts. No output names tokens, codes, cookies or passwords.
+#
+# At the first failed check while containers exist, their states and logs are saved (redacted) to a new directory
+# under $TMPDIR, because the containers are removed later. The output names the directory.
 set -u
 umask 077
 
@@ -79,7 +82,7 @@ trap 'exit 130' INT TERM
 PASSED=0
 FAILED=0
 ok() { echo "OK $1"; PASSED=$((PASSED + 1)); }
-fail() { echo "FAIL $1${2:+: $2}"; FAILED=$((FAILED + 1)); }
+fail() { echo "FAIL $1${2:+: $2}"; FAILED=$((FAILED + 1)); save_diagnostics; }
 assert_equal() { if [ "$2" = "$3" ]; then ok "$1"; else fail "$1" "expected '$3', got '$2'"; fi; }
 assert_contains() { case "$2" in *"$3"*) ok "$1" ;; *) fail "$1" "'$3' is missing" ;; esac; }
 assert_no_text() { case "$2" in *"$3"*) fail "$1" "unexpected text present" ;; *) ok "$1" ;; esac; }
@@ -96,6 +99,34 @@ status() { web -o /dev/null -w '%{http_code}' --path-as-is "$@"; }
 ids() { docker ps -aq --filter "label=com.docker.compose.project=$P"; }
 network_ids() { docker network ls -q --filter "label=com.docker.compose.project=$P"; }
 service_id() { docker ps -aq --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=$1"; }
+
+# ---------- Diagnostics ----------
+DIAG=""
+# Log lines without secrets, passwords, codes and tokens.
+redact() {
+  local line value
+  while IFS= read -r line; do
+    for value in "${CLIENT_SECRET:-}" "${ADMIN_PASSWORD:-}" "$PASSWORD"; do
+      [ -n "$value" ] && line=${line//"$value"/***}
+    done
+    printf '%s\n' "$line"
+  done | sed -E 's/((password|secret|token|code|session_code|id_token_hint)=)[^&" ]+/\1***/g; s/eyJ[A-Za-z0-9._-]+/***/g'
+}
+# Only once, and only while there is something to look at. Never changes the counts.
+save_diagnostics() {
+  local c name state
+  [ -z "$DIAG" ] && [ -n "$(ids)" ] || return 0
+  DIAG=$(mktemp -d "${TMPDIR:-/tmp}/devcafe-check-operations.XXXXXX") || return 0
+  echo "DIAGNOSTICS: container states and logs are saved in $DIAG"
+  for c in $(ids); do
+    name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
+    state=$(docker inspect -f '{{.State.Status}}, exit code {{.State.ExitCode}}, OOM killed {{.State.OOMKilled}}, restarts {{.RestartCount}}' "$c")
+    echo "DIAGNOSTICS: $name: $state" | tee -a "$DIAG/states"
+    docker logs --timestamps --tail 500 "$c" 2>&1 | redact >"$DIAG/$name.log"
+    docker inspect -f '{{if .State.Health}}{{range .State.Health.Log}}{{.Start}} {{.ExitCode}} {{.Output}}{{println}}{{end}}{{end}}' "$c" 2>&1 |
+      redact >"$DIAG/$name.health"
+  done
+}
 
 # Replacement for docker: records every call and refuses pulling and building.
 mkdir "$W/bin-offline"
@@ -355,7 +386,7 @@ hardening() {
 }
 
 memory() {
-  local c lines total
+  local c lines total peak
   lines=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(ids))
   assert_equal "NFR-010: consumption measurable for every service" "$(echo "$lines" | grep -c .)" 4
   total=$(echo "$lines" | awk '{ w = $2; f = 0; if (w ~ /GiB/) f = 1024; else if (w ~ /MiB/) f = 1; else if (w ~ /KiB/) f = 1 / 1024
@@ -364,8 +395,11 @@ memory() {
   MEASUREMENT="$MEASUREMENT
   total ${total} MiB"
   for c in $(ids); do
+    # A stopped container has no peak. Arithmetic on the empty value would abort all following groups.
+    peak=$(docker exec "$c" cat /sys/fs/cgroup/memory.peak 2>/dev/null)
+    if [ -n "$peak" ]; then peak="$((peak / 1048576)) MiB"; else peak=unavailable; fi
     MEASUREMENT="$MEASUREMENT
-  peak $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c"): $(($(docker exec "$c" cat /sys/fs/cgroup/memory.peak) / 1048576)) MiB"
+  peak $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c"): $peak"
   done
   assert_true "NFR-010: total consumption at most 4 GB" test "$total" -gt 0 -a "$total" -le 4096
 }
@@ -586,10 +620,20 @@ secrets() {
 }
 
 # ---------- Restart ----------
+# The messages of kcadm are kept in a file; restart() shows them if a change fails.
 administer() { # kcadm in the Keycloak container; the password only from the mounted file
   docker exec "$(service_id keycloak)" bash -c 'export KC_CLI_PASSWORD=$(</run/secrets/admin_password)
     /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/kcadm.config --server http://localhost:8080 --realm master \
-      --user demo-admin >/dev/null 2>&1 && /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config' kcadm "$@" 2>/dev/null
+      --user demo-admin >/dev/null && /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config' kcadm "$@" 2>>"$W/kcadm-errors"
+  local code=$?
+  [ "$code" -eq 0 ] || echo "kcadm $1 ${2:-}: exit status $code" >>"$W/kcadm-errors"
+  return "$code"
+}
+# Shows why the change of the user failed, if it did.
+report_kcadm() {
+  [ "$(user_field firstName)" = Changed ] && return 0
+  echo "    Messages of kcadm:"
+  tail -n 20 "$W/kcadm-errors" 2>/dev/null | redact | sed 's/^/    /'
 }
 user_field() { administer get users -r devcafe -q "username=$USER_NAME" | helper json "0.$1"; }
 
@@ -598,6 +642,7 @@ restart() {
   id=$(user_field id)
   assert_true "REQ-050: change state (first name)" administer update "users/$id" -r devcafe -s firstName=Changed
   assert_equal "REQ-050: change is in effect" "$(user_field firstName)" "Changed"
+  report_kcadm
   sign_in "$d" && redeem "$d" "$d/verifier" >/dev/null && helper store "$d" refresh_token <"$d/response" >/dev/null
   assert_true "REQ-050: open session before the restart" test -s "$d/refresh_token"
 

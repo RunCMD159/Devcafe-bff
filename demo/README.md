@@ -249,8 +249,37 @@ zwei Namen nur per HTTPS aufruft. Ein installiertes `libnss3-tools` und den Proj
 | Zertifikatswarnung | Zertifikat fehlt im Speicher **dieses Browsers**, Browser nicht neu gestartet, oder altes Zertifikat nach `setup --new` | Schritt 3 für diesen Browser; alte Einträge löschen. **Warnung nicht wegklicken** |
 | „nicht als vertrauenswürdig eingetragen“ | Schritt 3 fehlt | Die angezeigten Befehle ausführen |
 | Zertifikat abgelaufen oder Einrichtung unvollständig | Älter als 90 Tage oder Dateien fehlen | `demo/demo.sh stop`, dann `demo/demo.sh setup --new`, alte Stelle entfernen, neue eintragen |
-| „Nach 120 s nicht bereit“ | Docker hat zu wenig Speicher oder Rechenzeit | Logauszug in der Meldung lesen, andere Programme beenden, erneut starten |
+| „Nach 120 s nicht bereit“ | Docker hat zu wenig Speicher oder Rechenzeit; auch ein heißer Prozessor, der sich drosselt | Logauszug in der Meldung lesen, andere Programme beenden, den Rechner abkühlen lassen, erneut starten |
+| Anmeldeseite antwortet plötzlich mit „502“ | Der Container von Keycloak ist beendet, zum Beispiel durch einen Absturz der Java-Laufzeit | `docker ps -a` zeigt den Zustand, unter Linux mit systemd zeigt `coredumpctl list` Abstürze. `demo/demo.sh stop`, dann `start`. Häufen sich Abstürze auch in anderen Programmen, Arbeitsspeicher und Kühlung des Rechners prüfen |
 | Docker meldet „Pool overlaps“ | Das interne Netz 172.31.213.0/29 ist belegt | Andere erste drei Stellen setzen: `DEMO_IDP_NETWORK=172.31.214 demo/demo.sh start` |
+
+## Diagnose der Prüfung
+
+Schlägt in [checks/operations.sh](checks/operations.sh) eine Prüfung fehl, während Container laufen, speichert die
+Prüfung beim ersten Fehlschlag deren Zustände und Logs (ohne Geheimnisse) in einem neuen Verzeichnis unter `$TMPDIR`
+(sonst `/tmp`). Die Ausgabe nennt es; die Zeilen beginnen mit `DIAGNOSTICS:`.
+
+## Startzeit
+
+Der Start ist durch den Prozessor begrenzt (NFR-009: höchstens 120 s). Zwei Einstellungen halten den Bedarf klein:
+
+- Keycloak läuft als einzelner Server mit `KC_CACHE=local` ([keycloak/Dockerfile](keycloak/Dockerfile)). `kc.sh build`
+  übergeht diese Angabe; ohne die Variable baut Keycloak beim Start Cluster-Verbindungen auf und erzeugt dafür ein
+  Schlüsselpaar, was auf dem Entwicklungsrechner bis zu 48 s dauerte.
+- Die drei Java-Prozesse laufen mit `-XX:TieredStopAtLevel=1`, also nur mit dem einfachen Compiler
+  ([compose.yaml](compose.yaml)). Die Demo hat keine Last, die den optimierenden Compiler bräuchte.
+
+Gemessen am 2027-01-01 auf dem Entwicklungsrechner, `demo.sh start` bis bereit, je drei Starts bei 78 bis 81 °C
+Ausgangstemperatur:
+
+| Einstellungen | Starts | Prozessorzeit aller Dienste |
+|---|---|---|
+| keine | 77, 84, 89 s | 149 bis 161 s |
+| nur `TieredStopAtLevel=1` | 55, 66, 74 s | 69 bis 85 s |
+| nur `KC_CACHE=local` | 65, 72, 84 s | 145 bis 154 s |
+| beide | 44, 48, 59 s | 60 bis 72 s |
+
+Reichlich Reserve ist das auf einem gedrosselten Prozessor nicht: Laufen andere Programme mit, dauert der Start länger.
 
 ## Messwerte
 

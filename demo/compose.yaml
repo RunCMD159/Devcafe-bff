@@ -14,6 +14,10 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
   restart: "no"
 
+# All three JVMs compile with C1 only. The start is limited by the processor (NFR-009): this halves the processor time
+# until readiness, and the demo has no load that would need the optimising compiler.
+x-jvm-options: &jvm-options "-XX:TieredStopAtLevel=1"
+
 # BFF and order API: only in the internal network, without a published port; Keycloak only via the gateway.
 x-java: &java
   <<: *hardening
@@ -23,6 +27,8 @@ x-java: &java
   mem_limit: 384m
   memswap_limit: 384m
   pids_limit: 256
+  environment:
+    JAVA_TOOL_OPTIONS: *jvm-options
 
 # Ready as soon as the server answers. Without Actuator: an own path that is not reachable from outside.
 x-ready: &ready
@@ -109,6 +115,7 @@ services:
     pull_policy: never
     environment:
       KC_HOSTNAME: https://login.example.com
+      JAVA_OPTS_APPEND: *jvm-options
       # HTTP only in the internal network to the gateway; to the outside there is HTTPS only.
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
