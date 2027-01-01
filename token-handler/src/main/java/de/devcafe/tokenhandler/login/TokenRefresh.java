@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGra
 import org.springframework.security.oauth2.client.endpoint.RestClientRefreshTokenTokenResponseClient;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
 
 /**
@@ -45,6 +46,7 @@ public class TokenRefresh implements AccessTokens {
 
   private final Sessions sessions;
   private final OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest> retrieval;
+  private final Revocation revocation;
   // Only running refreshes: every entry disappears when its refresh ends, so the memory does not grow.
   private final ConcurrentHashMap<String, CompletableFuture<OAuth2AccessToken>> running = new ConcurrentHashMap<>();
   private final AtomicInteger waiters = new AtomicInteger();
@@ -54,6 +56,7 @@ public class TokenRefresh implements AccessTokens {
     var client = new RestClientRefreshTokenTokenResponseClient();
     client.setRestClient(connection.tokenRetrieval());
     this.retrieval = client;
+    this.revocation = new Revocation(connection);
   }
 
   @Override
@@ -156,7 +159,7 @@ public class TokenRefresh implements AccessTokens {
     var renewed = new OAuth2AuthorizedClient(client.getClientRegistration(), client.getPrincipalName(),
         LoginSuccess.onClock(response.getAccessToken(), start),
         response.getRefreshToken() != null ? response.getRefreshToken() : client.getRefreshToken());
-    var stored = save(id, renewed);
+    var stored = save(id, renewed, client.getRefreshToken());
     // Only now: if saving fails, the warning is the only entry for this refresh (REQ-053).
     LOG.info("Access token refreshed.");
     if (stored.isEmpty()) {
@@ -170,7 +173,7 @@ public class TokenRefresh implements AccessTokens {
   // The old refresh token is now used up, the new one exists only here. A second attempt is harmless: it replaces the
   // same thing and only in an existing session. If it fails too, the new token is lost, and with rotation the next
   // refresh ends the session. A buffer next to the store would be out of reach of the logout.
-  private Optional<Session> save(String id, OAuth2AuthorizedClient renewed) {
+  private Optional<Session> save(String id, OAuth2AuthorizedClient renewed, OAuth2RefreshToken previous) {
     UnaryOperator<Session> replace =
         old -> new Session(renewed, old.idToken(), old.displayName(), old.createdAt(), old.lastUsed());
     try {
@@ -179,18 +182,21 @@ public class TokenRefresh implements AccessTokens {
       try {
         return sessions.update(id, replace);
       } catch (RuntimeException secondOne) {
-        discard(renewed);
+        // Without rotation the session still holds this very token: revoking it would end a living session.
+        if (!renewed.getRefreshToken().getTokenValue().equals(previous.getTokenValue())) {
+          discard(renewed);
+        }
         throw secondOne;
       }
     }
   }
 
   /**
-   * Tokens that no longer get into a session, because it ended or saving failed. T-032 revokes the refresh token here
-   * (REQ-042).
+   * Tokens that no longer get into a session, because it ended or saving failed. Nobody else knows the refresh token, so
+   * it is revoked here (REQ-042).
    */
   private void discard(OAuth2AuthorizedClient orphaned) {
-    // Without revocation so far.
+    revocation.revoke(orphaned.getClientRegistration(), orphaned.getRefreshToken());
   }
 
   private SessionEnded end(String id, String reason) {

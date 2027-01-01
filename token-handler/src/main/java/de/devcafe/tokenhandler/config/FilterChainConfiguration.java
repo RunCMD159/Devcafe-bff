@@ -3,6 +3,7 @@ package de.devcafe.tokenhandler.config;
 import de.devcafe.tokenhandler.store.PendingLogins;
 import de.devcafe.tokenhandler.store.Sessions;
 import de.devcafe.tokenhandler.login.LoginSetup;
+import de.devcafe.tokenhandler.login.LogoutController;
 import de.devcafe.tokenhandler.login.IdentityServerConnection;
 import de.devcafe.tokenhandler.login.TokenRefresh;
 import de.devcafe.tokenhandler.login.Registration;
@@ -88,7 +89,7 @@ class FilterChainConfiguration {
         .cors(c -> c.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .requestCache(r -> r.requestCache(new NullRequestCache()))
-        // There shall be no Spring /logout; POST /bff/logout follows with T-032.
+        // There shall be no Spring /logout; POST /bff/logout is LogoutController.
         .logout(l -> l.disable())
         .exceptionHandling(x -> x.authenticationEntryPoint(
             (request, response, error) -> ProblemResponses.problem(response, HttpStatus.UNAUTHORIZED)))
@@ -153,6 +154,12 @@ class FilterChainConfiguration {
   @Bean
   UserController userController() {
     return new UserController();
+  }
+
+  @Bean
+  LogoutController logoutController(Sessions sessions, IdentityServerConnection connection,
+      TokenHandlerProperties properties) {
+    return new LogoutController(sessions, connection, properties.logoutRedirectUri());
   }
 
   /**

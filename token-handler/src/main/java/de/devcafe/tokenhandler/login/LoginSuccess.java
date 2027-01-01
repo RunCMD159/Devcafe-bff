@@ -1,13 +1,17 @@
 package de.devcafe.tokenhandler.login;
 
+import com.nimbusds.jwt.JWTParser;
+import de.devcafe.tokenhandler.Session;
 import de.devcafe.tokenhandler.store.Cookies;
 import de.devcafe.tokenhandler.store.Sessions;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,11 +29,13 @@ class LoginSuccess implements AuthenticationSuccessHandler {
   private final TokenHandover tokens;
 
   private final LoginFailure error;
+  private final Revocation revocation;
 
-  LoginSuccess(Sessions sessions, TokenHandover tokens, LoginFailure error) {
+  LoginSuccess(Sessions sessions, TokenHandover tokens, LoginFailure error, Revocation revocation) {
     this.sessions = sessions;
     this.tokens = tokens;
     this.error = error;
+    this.revocation = revocation;
   }
 
   @Override
@@ -44,11 +50,12 @@ class LoginSuccess implements AuthenticationSuccessHandler {
     var old = Cookies.session(request).orElse(null);
     SecurityContextHolder.clearContext();
     String renewed = null;
+    Optional<Session> replaced;
     try {
       renewed = sessions.create(withClock, user.getIdToken().getTokenValue(), displayName(user));
       // Only after a success, otherwise a foreign callback would log out. This invalidates an id that was brought along
-      // (session fixation). T-032: also revoke the tokens of the old session here.
-      sessions.delete(old);
+      // (session fixation).
+      replaced = sessions.delete(old);
     } catch (RuntimeException e) {
       // The store is a dependency that is currently failing: 503, another attempt makes sense. It is caught here so
       // that the message, which may name the id, never ends up in a log of the container (NFR-016). The new session
@@ -58,9 +65,30 @@ class LoginSuccess implements AuthenticationSuccessHandler {
           "Session store (" + e.getClass().getSimpleName() + ")");
       return;
     }
+    // The tokens of the replaced session are not held anywhere any more (REQ-042).
+    var providerSession = user.getIdToken().getClaimAsString("sid");
+    replaced.filter(s -> !sameProviderSession(s.idToken(), providerSession))
+        .ifPresent(s -> revocation.revoke(s.client().getClientRegistration(), s.client().getRefreshToken()));
     Cookies.setSession(response, renewed);
     response.setStatus(HttpStatus.SEE_OTHER.value());
     response.setHeader(HttpHeaders.LOCATION, startPage(client.getClientRegistration().getRedirectUri()));
+  }
+
+  /**
+   * Whether both logins belong to the same session at the identity server (claim {@code sid}). Then revoking the old
+   * refresh token must not happen: Keycloak ends the whole client session with it, including the tokens just issued.
+   *
+   * @param previousIdToken ID token of the replaced session; it was verified when that session was created
+   */
+  static boolean sameProviderSession(String previousIdToken, String sid) {
+    if (sid == null) {
+      return false;
+    }
+    try {
+      return sid.equals(JWTParser.parse(previousIdToken).getJWTClaimsSet().getStringClaim("sid"));
+    } catch (ParseException e) {
+      return false;
+    }
   }
 
   /**

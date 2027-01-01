@@ -82,7 +82,7 @@ public class LoginSetup {
               .tokenEndpoint(t -> t.accessTokenResponseClient(tokenRetrieval()))
               // Explicit, so that no bean of the application determines the user differently.
               .userInfoEndpoint(u -> u.oidcUserService(new OidcUserService()))
-              .successHandler(new LoginSuccess(sessions, tokens, error))
+              .successHandler(new LoginSuccess(sessions, tokens, error, new Revocation(connection)))
               .failureHandler(error);
           // Spring takes the decoder only from a bean; that would also affect foreign logins of the application.
           o.addObjectPostProcessor(withDecoder(idTokenVerification()));
