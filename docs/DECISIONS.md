@@ -14,3 +14,4 @@ Kurzes, chronologisches Protokoll. Tragende Entscheidungen stehen zusätzlich al
 | 8 | 2026-12-30 | Keycloak 26.8.4-1 statt 26.8.3 | Behebt Schwachstellen in glibc und sqlite; Build ist 7 Tage alt | fschmuck | – |
 | 9 | 2026-12-30 | Keycloak 26.8.4-2 statt 26.8.4-1 | Behebt CVE-2026-149235 in nss und nspr; Scan ohne blockierende Funde, Build ist 7 Tage alt | fschmuck | – |
 | 10 | 2027-01-01 | REQ-035 erlaubt 400, wenn der Webserver einen Pfad schon vor der Verarbeitung abweist | Die Anfrage erreicht die Bestell-API nicht; ein 404 erforderte, eine Schutzfunktion von Tomcat zu lockern | fschmuck | – |
+| 11 | 2027-01-01 | Sicherheitsreview von Library und BFF: keine kritischen oder hohen Funde; drei behoben, die übrigen Grenzen akzeptiert und in der README der Library dokumentiert | Passwortabfrage bei jeder Anmeldung würde Single Sign-on abschalten; Limits für Logins und Sessions gehören vor die Anwendung | fschmuck | – |
