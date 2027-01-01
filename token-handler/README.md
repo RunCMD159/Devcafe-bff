@@ -56,10 +56,10 @@ Die Pfade sind fest und gelten unterhalb des Context Path.
 |---|---|---|
 | `GET /bff/login` | Leitet zum Identity Server weiter und setzt `__Host-login` | 302, 503 |
 | `GET /bff/callback` | Schließt den Login ab, setzt `__Host-session`, leitet zur Startseite (eine Ebene über `/bff`) | 303, 400, 503 |
-| `GET /bff/user` | Liefert `{"anzeigename": "…"}` | 200, 401, 403 |
+| `GET /bff/user` | Liefert `{"anzeigename": "…"}` | 200, 401, 403, 503 |
 | `POST /bff/logout` | Beendet die Session, widerruft das Refresh Token und liefert `{"logoutUrl": "…"}` | 200, 401, 403, 503 |
 
-`/bff/login` und `/bff/callback` sind Navigationen des Browsers. Jeder andere Aufruf unter `/bff/**` und unter den geschützten Pfaden braucht eine Session (sonst 401) und den Header `X-CSRF: 1` (sonst 403). Fehler folgen RFC 9457 (Problem Details).
+`/bff/login` und `/bff/callback` sind Navigationen des Browsers. Jeder andere Aufruf unter `/bff/**` und unter den geschützten Pfaden braucht eine Session (sonst 401) und den Header `X-CSRF: 1` (sonst 403). Fehler folgen RFC 9457 (Problem Details). Fällt die Session-Ablage aus, antworten sie mit 503; das Cookie bleibt.
 
 Nach dem Logout öffnet der Client die `logoutUrl` im Browser, damit auch der Identity Server abmeldet. Ohne `end_session_endpoint` ist sie die Rücksprungadresse.
 
@@ -126,10 +126,13 @@ Die Grenzen der Session lassen sich nur verkürzen. Anfragen, die am fehlenden C
 
 - **Ablage im Speicher.** Die mitgelieferte Ablage verliert alle Sessions beim Neustart und teilt sie nicht zwischen Instanzen.
 - **Offene Logins liegen immer im Speicher**, auch mit eigener Session-Ablage. Login und Callback müssen dieselbe Instanz erreichen.
-- **Refresh-Sperre nur je Instanz.** Mehrere Instanzen können dieselbe Session gleichzeitig erneuern. Bei rotierenden Refresh Tokens kann der Identity Server dann den ganzen Login beenden.
+- **Refresh-Sperre nur je Instanz.** Mehrere Instanzen mit gemeinsamer Ablage können dieselbe Session gleichzeitig erneuern. Lehnt der Identity Server eine davon mit `invalid_grant` ab und liegt inzwischen ein anderes Refresh Token in der Ablage, bleibt die Session bestehen. Es bleibt ein Zeitfenster: Hat die erfolgreiche Instanz beim Nachlesen noch nicht gespeichert oder speichert sie zwischen Nachlesen und Löschen, wird die Session trotzdem gelöscht (`SessionStore` kennt kein bedingtes Löschen). Erkennt der Identity Server die Wiederverwendung eines rotierten Tokens, beendet er außerdem selbst den ganzen Login.
 - **Vormerkung für späten Widerruf nur je Instanz und kurzlebig** (etwa eine Minute). Kommt ein Refresh nach dem Logout mit neuen Tokens zurück, widerruft sie nur die Instanz, die den Logout ausgeführt hat. Ein Logout auf einer anderen Instanz widerruft das Token aus einem gleichzeitigen Refresh nicht.
-- **Kein Rate Limiting.** Die Zahl offener Logins ist begrenzt; viele Aufrufe von `/bff/login` verdrängen die ältesten, auch die anderer Benutzer.
+- **Keine Obergrenze für Sessions, kein Rate Limiting.** Jeder Login legt eine Session an. Nur offene Logins sind begrenzt; viele Aufrufe von `/bff/login` verdrängen die ältesten, auch die anderer Benutzer. Begrenze die Aufrufe vor der Anwendung (Proxy oder Gateway), auch für `/bff/login`.
 - **Abgelaufene Sessions werden nicht widerrufen.** Läuft eine Session ab, verwirft die Library ihre Tokens, ohne den Identity Server zu informieren. Dort bleiben sie bis zu ihrem eigenen Ablauf gültig.
+- **Die Anmeldung beim Identity Server kann die Session überleben**, nach ihrem Ablauf oder einem Neustart des BFF. Der nächste Klick auf „Anmelden“ meldet dann den vorherigen Benutzer ohne Passwort wieder an, und ein Logout ist ohne Session im BFF nicht möglich. Gegenmaßnahmen: die Sitzungszeiten des Identity Servers an die des BFF angleichen (bei Keycloak „SSO Session Idle“ und „SSO Session Max“) oder eine neue Anmeldung mit `prompt=login` oder `max_age` verlangen. Beides bietet die Library nicht als Einstellung.
+- **Ersetzte Tokens bei erneutem Login.** Meldet sich derselbe Browser in derselben Sitzung des Identity Servers erneut an, bleibt das Refresh Token der ersetzten Session dort bis zum Logout oder zum Ende dieser Sitzung gültig. Ein Widerruf würde auch den neuen Login beenden.
+- **Speichern schlägt zweimal fehl.** Lässt sich bei einem Refresh mit Rotation das neue Token nicht speichern, widerruft die Library es. Läuft gleichzeitig ein neuer Login in derselben Sitzung des Identity Servers, kann das auch diesen beenden.
 - **Widerruf ohne Wiederholung.** Schlägt er fehl, bleibt nur eine Warnung im Log. Ein bereits ausgestelltes Access Token wird nie widerrufen und gilt bis zu seinem Ablauf.
 - **Die `logoutUrl` enthält das ID Token** (`id_token_hint`). Sie gelangt damit in den Browser und kann in dessen Verlauf und in Logs des Identity Servers oder eines Proxys stehen. Logge sie nicht.
 - **Kein Back-Channel Logout.** Beendet der Identity Server den Login, merkt die Library das erst beim nächsten Refresh.

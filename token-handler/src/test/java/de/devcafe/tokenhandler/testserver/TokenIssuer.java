@@ -45,6 +45,7 @@ final class TokenIssuer {
   private String user;
   private String displayName;
   private String issuerInIdToken;
+  private IdTokenFlaw idTokenFlaw;
   private boolean customExpiresIn;
   private Object expiresIn;
   private int number;
@@ -115,6 +116,7 @@ final class TokenIssuer {
     user = "anna";
     displayName = "Anna Beispiel";
     issuerInIdToken = null;
+    idTokenFlaw = null;
     customExpiresIn = false;
     expiresIn = null;
     number = 0;
@@ -135,6 +137,10 @@ final class TokenIssuer {
 
   synchronized void setIssuerInIdToken(String issuer) {
     issuerInIdToken = issuer;
+  }
+
+  synchronized void setIdTokenFlaw(IdTokenFlaw flaw) {
+    idTokenFlaw = flaw;
   }
 
   synchronized void setRotation(boolean a) {
@@ -244,7 +250,7 @@ final class TokenIssuer {
     if (nonce != null) {
       id.claim("nonce", nonce);
     }
-    response.put("id_token", sign(id.build()));
+    response.put("id_token", signIdToken(id));
     issued.add((String) response.get("access_token"));
     issued.add((String) response.get("id_token"));
     if (withRefreshToken) {
@@ -268,7 +274,33 @@ final class TokenIssuer {
         .claim("sid", authentication.session);
   }
 
+  private String signIdToken(JWTClaimsSet.Builder id) {
+    if (idTokenFlaw == IdTokenFlaw.FOREIGN_AUDIENCE) {
+      id.audience("another-client");
+    } else if (idTokenFlaw == IdTokenFlaw.WRONG_NONCE) {
+      id.claim("nonce", TestIdentityServer.randomness());
+    } else if (idTokenFlaw == IdTokenFlaw.EXPIRED) {
+      var now = clock.instant();
+      id.issueTime(Date.from(now.minus(Duration.ofMinutes(10))))
+          .expirationTime(Date.from(now.minus(Duration.ofMinutes(5))));
+    }
+    if (idTokenFlaw != IdTokenFlaw.FOREIGN_KEY) {
+      return sign(id.build());
+    }
+    try {
+      // Same key id: the client picks the published key, and only the signature check can tell.
+      var foreign = new RSAKeyGenerator(2048).keyID(key.getKeyID()).generate();
+      return sign(id.build(), foreign);
+    } catch (JOSEException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   private String sign(JWTClaimsSet claims) {
+    return sign(claims, key);
+  }
+
+  private static String sign(JWTClaimsSet claims, RSAKey key) {
     try {
       var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(),
           claims);

@@ -44,6 +44,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -338,6 +339,52 @@ class RefreshTest extends HttpTest {
     cookieDeleted(response);
     assertThat(IDP.refreshCalls()).isZero();
     assertThat(store.read(id).isEmpty()).isTrue();
+  }
+
+  // --- Second instance with a shared store (REQ-040) ----------------------------------------------------------------
+
+  /** What another instance does after winning the race: it stores renewed tokens in the shared store. */
+  private String renewedElsewhere(String id, Duration remaining) {
+    var now = clock.instant();
+    var token = randomness();
+    sessions.update(id, old -> new Session(new OAuth2AuthorizedClient(old.client().getClientRegistration(),
+        old.client().getPrincipalName(),
+        new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token, now.minusSeconds(60), now.plus(remaining)),
+        new OAuth2RefreshToken(randomness(), now)), old.idToken(), old.displayName(), old.createdAt(),
+        old.lastUsed()));
+    return token;
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {60, 0})
+  @DisplayName("REQ-040: A rejection because another instance has renewed meanwhile keeps the session")
+  void renewedByAnotherInstance(long remaining, CapturedOutput log) throws Exception {
+    var id = expired();
+    var stopPoint = IDP.pauseRefresh();
+    var responses = concurrently(3, id);
+    assertThat(stopPoint.awaitRequests(1, Duration.ofSeconds(4))).isTrue();
+    awaitWaiters(2);
+    var before = log.getAll().length();
+
+    var token = renewedElsewhere(id, Duration.ofSeconds(remaining));
+    IDP.disrupt(Endpoint.TOKEN, Disruption.rejection("invalid_grant"));
+    stopPoint.releaseIt();
+
+    for (var response : responses) {
+      // With a token that is already due again, the next request refreshes with the new refresh token.
+      if (remaining > 0) {
+        assertThat(of(response).statusCode()).isEqualTo(200);
+        assertThat(of(response).body().equals(token)).isTrue();
+      } else {
+        problem(of(response), 503);
+      }
+      assertThat(of(response).headers().allValues("Set-Cookie")).isEmpty();
+    }
+    assertThat(stored(id).client().getAccessToken().getTokenValue().equals(token)).isTrue();
+    var entries = log.getAll().substring(before);
+    assertThat(entries.lines().filter(z -> z.contains(" INFO ") || z.contains(" WARN ") || z.contains(" ERROR ")))
+        .singleElement().asString().contains("another instance");
+    assertThat(entries.contains(id) || entries.contains(token)).isFalse();
   }
 
   // --- Disruptions (REQ-041) ----------------------------------------------------------------------------------------

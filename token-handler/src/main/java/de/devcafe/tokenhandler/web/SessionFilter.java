@@ -1,5 +1,6 @@
 package de.devcafe.tokenhandler.web;
 
+import de.devcafe.tokenhandler.Session;
 import de.devcafe.tokenhandler.store.Cookies;
 import de.devcafe.tokenhandler.store.Sessions;
 import jakarta.servlet.FilterChain;
@@ -7,6 +8,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -18,6 +23,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * 0002). Without a valid session it stays anonymous, and the filter chain answers with 401.
  */
 public class SessionFilter extends OncePerRequestFilter {
+
+  private static final Logger LOG = LoggerFactory.getLogger(SessionFilter.class);
 
   private final Sessions sessions;
   private final RequestMatcher withoutActiveSession;
@@ -41,7 +48,16 @@ public class SessionFilter extends OncePerRequestFilter {
     if (id != null) {
       // Without the mandatory header 403 follows. This does not count as activity: otherwise a page on a neighbouring
       // subdomain whose requests send the cookie along would keep the session open indefinitely (REQ-030).
-      var session = sessions.read(id, CsrfHeaderFilter.headerPresent(request));
+      Optional<Session> session;
+      try {
+        session = sessions.read(id, CsrfHeaderFilter.headerPresent(request));
+      } catch (RuntimeException e) {
+        // The store may be one of the application and fail with the id in its message, which the container would log.
+        // Only the class (NFR-016). The request ends here, and the cookie stays: the session may well still exist.
+        LOG.warn("Reading the session failed: session store ({}).", e.getClass().getSimpleName());
+        ProblemResponses.problem(response, HttpStatus.SERVICE_UNAVAILABLE);
+        return;
+      }
       if (session.isPresent()) {
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(new SessionAuthentication(id, session.get()));

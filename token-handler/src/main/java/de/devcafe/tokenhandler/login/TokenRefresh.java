@@ -127,7 +127,8 @@ public class TokenRefresh implements AccessTokens {
   private OAuth2AccessToken refresh(String id, AtomicReference<OAuth2AuthorizedClient> orphaned) {
     try {
       return refreshStored(id, orphaned);
-    } catch (SessionEnded e) {
+    } catch (SessionEnded | AccessTokenUnavailable e) {
+      // Already logged where it was decided.
       throw e;
     } catch (RuntimeException e) {
       // Everything else is a disruption, including 4xx such as invalid_client (wrong setup) and an unusable response:
@@ -158,7 +159,7 @@ public class TokenRefresh implements AccessTokens {
     } catch (OAuth2AuthorizationException e) {
       // Only this says that the refresh token is no longer valid (REQ-040). A 5xx never arrives like this.
       if ("invalid_grant".equals(e.getError().getErrorCode())) {
-        throw end(id, "invalid_grant");
+        return rejected(id, client.getRefreshToken());
       }
       throw e;
     }
@@ -200,6 +201,29 @@ public class TokenRefresh implements AccessTokens {
         throw secondOne;
       }
     }
+  }
+
+  /**
+   * The identity server rejected {@code used}. With a store shared by several instances another one may have renewed the
+   * session with it in the meantime; then the rejection says nothing about the session, and it stays (NFR-020).
+   *
+   * <p>Limit: {@link de.devcafe.tokenhandler.SessionStore} has no conditional delete. If the other instance has not yet
+   * saved when the session is read here, or saves between reading and deleting, its session is deleted all the same.
+   */
+  private OAuth2AccessToken rejected(String id, OAuth2RefreshToken used) {
+    // Reading decides inside the atomic update of the store, on its current snapshot.
+    var other = sessions.read(id, false).map(Session::client)
+        .filter(c -> c.getRefreshToken() != null && !c.getRefreshToken().getTokenValue().equals(used.getTokenValue()));
+    if (other.isEmpty()) {
+      throw end(id, "invalid_grant");
+    }
+    LOG.info("Refresh rejected, but another instance has renewed the session in the meantime; it stays.");
+    var token = other.get().getAccessToken();
+    if (!applies(token)) {
+      // The next request refreshes with the new refresh token.
+      throw new AccessTokenUnavailable();
+    }
+    return token;
   }
 
   private SessionEnded end(String id, String reason) {

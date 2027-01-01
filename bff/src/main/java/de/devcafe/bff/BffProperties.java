@@ -7,7 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Properties of the BFF; login and session are configured under {@code token-handler}.
  *
- * @param orderApi base address of the order API, the only target that ever receives an access token (REQ-035)
+ * @param orderApi base address of the order API, the only target that ever receives an access token (REQ-035). Plain
+ * HTTP is accepted only for the internal demo network, because the token travels unencrypted; use HTTPS elsewhere.
  */
 @ConfigurationProperties("bff")
 record BffProperties(URI orderApi) {

@@ -5,11 +5,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import de.devcafe.tokenhandler.SessionStore;
 import de.devcafe.tokenhandler.testserver.Call;
-import de.devcafe.tokenhandler.testserver.Endpoint;
 import de.devcafe.tokenhandler.testserver.Disruption;
+import de.devcafe.tokenhandler.testserver.Endpoint;
+import de.devcafe.tokenhandler.testserver.IdTokenFlaw;
 import de.devcafe.tokenhandler.testserver.TestIdentityServer;
 import java.io.IOException;
 import java.net.URI;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -436,6 +440,19 @@ class LoginTest extends HttpTest {
 
     aborted(returnTrip(target, start.cookie(), null), 400);
     assertThat(IDP.codeRedemptions()).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @EnumSource(IdTokenFlaw.class)
+  @DisplayName("REQ-027: An ID token with a wrong signature, audience or nonce, or an expired one, yields 400")
+  void flawedIdToken(IdTokenFlaw flaw) throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    IDP.setIdTokenFlaw(flaw);
+
+    aborted(returnTrip(target, start.cookie(), null), 400);
+    assertThat(IDP.codeRedemptions()).isEqualTo(1);
+    verify(disruptedStore, never()).create(anyString(), any());
   }
 
   @ParameterizedTest

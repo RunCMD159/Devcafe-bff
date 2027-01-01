@@ -231,6 +231,11 @@ public final class TestIdentityServer implements AutoCloseable {
     output.setIssuerInIdToken(issuer);
   }
 
+  /** Subsequent ID tokens have this defect. */
+  public void setIdTokenFlaw(IdTokenFlaw flaw) {
+    output.setIdTokenFlaw(flaw);
+  }
+
   public void disrupt(Endpoint endpoint, Disruption disruption) {
     disruptions.put(endpoint, disruption);
   }
