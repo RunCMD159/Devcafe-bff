@@ -15,7 +15,7 @@
 #   - Rechner mit rund 8 GB RAM: Java-Tests und vollständiges Demosystem nie gleichzeitig, höchstens zwei Builds parallel.
 #   - Nichts an Hosts-Datei oder Zertifikatsspeicher des Rechners ändern; das macht ein Mensch.
 feature: 002-demoprojekte
-spec_version: 1
+spec_version: 2
 gate_cmd: "demo/gate.sh"
 
 tasks:
@@ -254,7 +254,7 @@ tasks:
     notes: >-
       Ersetzt den Durchstich aus T-022. Spring Cloud Gateway MVC, erlaubt ist nur GET /api/bestellungen. Cookies und fremden
       Authorization-Header entfernen, eigenes Token setzen. Keine Weiterleitungen, 5 s Zeitlimit, 401 und Weiterleitung der API
-      werden 502. Kodierte Pfade ergeben 404; weist Tomcat manche vorher mit 400 ab, melden statt umgehen. Gleichzeitig läuft
+      werden 502. Kodierte Pfade ergeben 404; weist Tomcat manche vorher mit 400 ab, ist das zulässig (Entscheidung 10). Gleichzeitig läuft
       T-032: nur bereits vorhandene Schnittstellen der Library nutzen.
 
   # Welle 6: Nachweis der Wiederverwendbarkeit, danach Stopp

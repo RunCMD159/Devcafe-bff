@@ -45,7 +45,7 @@ Am Quellcode von Spring Security 7.2.1 und Spring Session 4.2.0 geprüft, sofern
 | Gleichzeitiger Refresh | Keine Sperre je Session in der Ablage | Sperre je Session; nach dem Warten Tokens neu lesen, nur bei vorhandener Session speichern (REQ-039) |
 | Logout während eines Refresh | Gleichzeitiges Speichern könnte die Session wiederbeleben | Löschen gewinnt immer; ein danach erhaltenes Refresh Token wird widerrufen (REQ-042) |
 | Widerruf | Nicht vorhanden | Kleiner Aufruf nach RFC 7009 mit Client-Nachweis und Zeitlimit (REQ-042, REQ-043) |
-| Kodierte Pfade | Die Firewall lehnt sie vor allen anderen Prüfungen ab | Antwort auf 404 einstellen; manche Pfade weist schon der Server selbst mit 400 ab, das ist offen (REQ-035) |
+| Kodierte Pfade | Die Firewall lehnt sie vor allen anderen Prüfungen ab | Antwort auf 404 einstellen; manche Pfade weist schon der Server selbst mit 400 ab, das ist zulässig (REQ-035) |
 | Schutz vor CSRF | Standard nutzt Tokens statt eines festen Headers | Durch die Header-Prüfung ersetzen, nie nur abschalten; die Tests zu REQ-034 entstehen zuerst |
 | Offene Logins | Jeder Aufruf von `/bff/login` belegt Speicher | 10 Minuten gültig, Gesamtzahl begrenzt, abgelaufene Einträge regelmäßig entfernen |
 

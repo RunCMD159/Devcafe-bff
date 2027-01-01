@@ -2,7 +2,7 @@
 
 - Status: approved
 - Idea: ./idea.md
-- Version: 1
+- Version: 2
 
 ## Context
 Ein lokal lauffähiges Demosystem zeigt die sieben Schritte aus [Kapitel 7](../../docs/praesentation/07-live-demo.md) der Präsentation. Es besteht aus Client, BFF, Token-Handler-Library, Bestell-API und Identity Server. Vortragende nutzen es live, Teilnehmende starten es später auf dem eigenen Rechner. Problem, Optionen und Risiken stehen in [idea.md](./idea.md).
@@ -124,10 +124,10 @@ Acceptance criteria:
 - [ ] Given ein CORS-Preflight von einer fremden Origin, auch von einer Nachbar-Subdomain, when er eintrifft, then enthält die Antwort keine CORS-Freigabe.
 
 ### REQ-035: Nicht erlaubte Ziele
-Wenn eine API-Anfrage keiner erlaubten Kombination aus Methode und Pfad entspricht, muss das BFF sie mit 404 ablehnen.
+Wenn eine API-Anfrage keiner erlaubten Kombination aus Methode und Pfad entspricht, muss das BFF sie mit 404 ablehnen. Weist der Webserver eine Anfrage wegen unzulässiger Zeichen im Pfad schon vor jeder Verarbeitung ab, ist auch 400 zulässig.
 
 Acceptance criteria:
-- [ ] Given eine gültige Session mit Header, when ein unbekannter Pfad, eine nicht erlaubte Methode oder ein Pfad mit kodierten Zeichen wie `%2e%2e` angefragt wird, then lautet die Antwort 404 und kein Aufruf verlässt das BFF.
+- [ ] Given eine gültige Session mit Header, when ein unbekannter Pfad, eine nicht erlaubte Methode oder ein Pfad mit kodierten Zeichen wie `%2e%2e` angefragt wird, then lautet die Antwort 404, bei Abweisung durch den Webserver (etwa `%2F`, `%5c`, `%00`) 404 oder 400, und kein Aufruf verlässt das BFF.
 - [ ] Given eine Anfrage mit fremdem Host in Pfad, Parameter oder Header, when sie verarbeitet wird, then geht das Access Token an keinen anderen Host als die Bestell-API.
 
 ### REQ-036: Bestell-API nicht nutzbar
@@ -357,3 +357,4 @@ Keine blockiert den Plan.
 
 ## Changelog
 - v1 (2026-12-30): Erste Fassung
+- v2 (2027-01-01): REQ-035 erlaubt 400, wenn der Webserver einen Pfad schon vor der Verarbeitung abweist

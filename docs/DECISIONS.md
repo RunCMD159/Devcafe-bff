@@ -13,3 +13,4 @@ Kurzes, chronologisches Protokoll. Tragende Entscheidungen stehen zusätzlich al
 | 7 | 2026-12-30 | Bei Red-Hat-Paketen blockieren nur Korrekturen für dieselbe Hauptversion (EL9); andere werden getrennt aufgelistet | Der Scanner vergleicht mit Meldungen für EL8, EL10 und weitere; Risiko: eine in EL9 noch nicht behobene Lücke steht nur in der Liste | fschmuck | – |
 | 8 | 2026-12-30 | Keycloak 26.8.4-1 statt 26.8.3 | Behebt Schwachstellen in glibc und sqlite; Build ist 7 Tage alt | fschmuck | – |
 | 9 | 2026-12-30 | Keycloak 26.8.4-2 statt 26.8.4-1 | Behebt CVE-2026-149235 in nss und nspr; Scan ohne blockierende Funde, Build ist 7 Tage alt | fschmuck | – |
+| 10 | 2027-01-01 | REQ-035 erlaubt 400, wenn der Webserver einen Pfad schon vor der Verarbeitung abweist | Die Anfrage erreicht die Bestell-API nicht; ein 404 erforderte, eine Schutzfunktion von Tomcat zu lockern | fschmuck | – |
