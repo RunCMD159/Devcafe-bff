@@ -1,25 +1,25 @@
-import { istEigenerPfad } from './eigene-pfade';
+import { isOwnPath } from './own-paths';
 
-describe('istEigenerPfad', () => {
-  it.each(['/bff/user', '/bff/logout', '/api/bestellungen'])('REQ-034: %s ist ein eigener Pfad', (url) => {
-    expect(istEigenerPfad(url)).toBe(true);
+describe('isOwnPath', () => {
+  it.each(['/bff/user', '/bff/logout', '/api/bestellungen'])('REQ-034: %s is an own path', (url) => {
+    expect(isOwnPath(url)).toBe(true);
   });
 
   it.each([
-    '//fremd.example/api/bestellungen',
-    '///fremd.example/bff/user',
-    '/\\fremd.example/api/',
-    '\\\\fremd.example/api/',
-    'https://fremd.example/api/bestellungen',
+    '//foreign.example/api/bestellungen',
+    '///foreign.example/bff/user',
+    '/\\foreign.example/api/',
+    '\\\\foreign.example/api/',
+    'https://foreign.example/api/bestellungen',
     'https://app.example.com/api/bestellungen',
-    'http://fremd.example/bff/user',
-    ' //fremd.example/api/',
+    'http://foreign.example/bff/user',
+    ' //foreign.example/api/',
     'api/bestellungen',
     '/apix/bestellungen',
     '/bff',
     '/',
     '',
-  ])('REQ-034: „%s“ bekommt keinen Header', (url) => {
-    expect(istEigenerPfad(url)).toBe(false);
+  ])('REQ-034: „%s“ gets no header', (url) => {
+    expect(isOwnPath(url)).toBe(false);
   });
 });

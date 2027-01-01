@@ -4,18 +4,18 @@ import { App } from './app';
 import { appConfig } from './app.config';
 import { NAVIGATION } from './core/navigation';
 
-const BESTELLUNGEN = [{ nummer: 'B-1001', artikel: 'Filterpapier', menge: 5 }];
+const ORDERS = [{ nummer: 'B-1001', artikel: 'Filterpapier', menge: 5 }];
 const LOGOUT = 'https://login.example.com/logout';
 
 describe('App', () => {
   let fixture: ComponentFixture<App>;
   let server: HttpTestingController;
-  let navigiere: ReturnType<typeof vi.fn<(adresse: string) => void>>;
+  let navigate: ReturnType<typeof vi.fn<(address: string) => void>>;
 
   beforeEach(() => {
-    navigiere = vi.fn<(adresse: string) => void>();
+    navigate = vi.fn<(address: string) => void>();
     TestBed.configureTestingModule({
-      providers: [...appConfig.providers, provideHttpClientTesting(), { provide: NAVIGATION, useValue: navigiere }],
+      providers: [...appConfig.providers, provideHttpClientTesting(), { provide: NAVIGATION, useValue: navigate }],
     });
     server = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(App);
@@ -25,143 +25,143 @@ describe('App', () => {
   afterEach(() => server.verify());
 
   const element = (): HTMLElement => fixture.nativeElement as HTMLElement;
-  const aktionen = (): string[] =>
+  const actions = (): string[] =>
     Array.from(element().querySelectorAll('a, button'), (e) => e.textContent?.trim() ?? '');
-  const meldung = (): string => element().querySelector('[role="status"]')?.textContent?.trim() ?? '';
+  const message = (): string => element().querySelector('[role="status"]')?.textContent?.trim() ?? '';
 
-  async function warte(): Promise<void> {
-    // Die Testantworten lösen erst Promises aus: eine Runde der Ereignisschleife abwarten.
-    await new Promise((fertig) => setTimeout(fertig));
+  async function settle(): Promise<void> {
+    // The test responses only resolve promises: wait for one round of the event loop.
+    await new Promise((done) => setTimeout(done));
     await fixture.whenStable();
     fixture.detectChanges();
   }
 
-  async function klicke(text: string): Promise<void> {
-    const knopf = Array.from(element().querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
-    expect(knopf, text).toBeDefined();
-    knopf?.click();
+  async function click(text: string): Promise<void> {
+    const button = Array.from(element().querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+    expect(button, text).toBeDefined();
+    button?.click();
     fixture.detectChanges();
   }
 
-  async function beantworteStart(angemeldet: boolean): Promise<void> {
-    const anfrage = server.expectOne('/bff/user');
-    expect(anfrage.request.headers.get('X-CSRF')).toBe('1');
-    if (angemeldet) {
-      anfrage.flush({ anzeigename: 'Anna Beispiel' });
+  async function answerStart(loggedIn: boolean): Promise<void> {
+    const request = server.expectOne('/bff/user');
+    expect(request.request.headers.get('X-CSRF')).toBe('1');
+    if (loggedIn) {
+      request.flush({ anzeigename: 'Anna Beispiel' });
     } else {
-      anfrage.flush(null, { status: 401, statusText: 'Unauthorized' });
+      request.flush(null, { status: 401, statusText: 'Unauthorized' });
     }
-    await warte();
+    await settle();
   }
 
-  it('REQ-044: bietet abgemeldet nur „Anmelden“ an und startet keinen Login', async () => {
-    await beantworteStart(false);
+  it('REQ-044: offers only „Anmelden“ when logged out and starts no login', async () => {
+    await answerStart(false);
 
-    expect(aktionen()).toEqual(['Anmelden']);
+    expect(actions()).toEqual(['Anmelden']);
     expect(element().querySelector('a')?.getAttribute('href')).toBe('/bff/login');
-    expect(navigiere).not.toHaveBeenCalled();
-    expect(meldung()).toBe('');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(message()).toBe('');
   });
 
-  it('REQ-044: bietet vor der Antwort auf die Statusprüfung keine Aktion an', () => {
-    expect(aktionen()).toEqual([]);
+  it('REQ-044: offers no action before the status check has been answered', () => {
+    expect(actions()).toEqual([]);
     server.expectOne('/bff/user');
   });
 
-  it('REQ-044: zeigt angemeldet Anzeigename, „Bestellungen laden“ und „Abmelden“', async () => {
-    await beantworteStart(true);
+  it('REQ-044: shows display name, „Bestellungen laden“ and „Abmelden“ when logged in', async () => {
+    await answerStart(true);
 
     expect(element().textContent).toContain('Anna Beispiel');
-    expect(aktionen()).toEqual(['Bestellungen laden', 'Abmelden']);
+    expect(actions()).toEqual(['Bestellungen laden', 'Abmelden']);
   });
 
-  it('REQ-044: zeigt nach „Bestellungen laden“ die Bestellungen und den Anzeigenamen', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
-    server.expectOne('/api/bestellungen').flush(BESTELLUNGEN);
-    await warte();
+  it('REQ-044: shows the orders and the display name after „Bestellungen laden“', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush(ORDERS);
+    await settle();
 
-    const eintraege = element().querySelectorAll('li');
-    expect(eintraege).toHaveLength(1);
-    expect(eintraege[0]?.textContent).toContain('B-1001');
-    expect(eintraege[0]?.textContent).toContain('Filterpapier');
+    const entries = element().querySelectorAll('li');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.textContent).toContain('B-1001');
+    expect(entries[0]?.textContent).toContain('Filterpapier');
     expect(element().textContent).toContain('Anna Beispiel');
   });
 
-  it('REQ-044: lädt nicht doppelt und meldet sich nicht während des Ladens ab', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
-    await klicke('Bestellungen laden');
-    await klicke('Abmelden');
+  it('REQ-044: does not load twice and does not log out while loading', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
+    await click('Bestellungen laden');
+    await click('Abmelden');
 
     server.expectOne('/api/bestellungen').flush([]);
     server.expectNone('/bff/logout');
-    await warte();
-    expect(meldung()).toBe('Es gibt keine Bestellungen.');
+    await settle();
+    expect(message()).toBe('Es gibt keine Bestellungen.');
   });
 
-  it('REQ-044: ist nach 401 beim Laden abgemeldet, ohne Login zu starten', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
+  it('REQ-044: is logged out after 401 while loading, without starting a login', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
     server.expectOne('/api/bestellungen').flush(null, { status: 401, statusText: 'Unauthorized' });
-    await warte();
+    await settle();
 
-    expect(aktionen()).toEqual(['Anmelden']);
-    expect(meldung()).toContain('Sitzung ist beendet');
-    expect(navigiere).not.toHaveBeenCalled();
+    expect(actions()).toEqual(['Anmelden']);
+    expect(message()).toContain('Sitzung ist beendet');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('REQ-044: meldet einen Fehler beim Laden und bleibt angemeldet', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
+  it('REQ-044: reports an error while loading and stays logged in', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
     server.expectOne('/api/bestellungen').flush(null, { status: 502, statusText: 'Bad Gateway' });
-    await warte();
+    await settle();
 
-    expect(meldung()).toContain('erneut versuchen');
-    expect(aktionen()).toEqual(['Bestellungen laden', 'Abmelden']);
+    expect(message()).toContain('erneut versuchen');
+    expect(actions()).toEqual(['Bestellungen laden', 'Abmelden']);
   });
 
-  it('REQ-044: verwirft beim Abmelden die Daten und folgt der Logout-Adresse', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
-    server.expectOne('/api/bestellungen').flush(BESTELLUNGEN);
-    await warte();
-    await klicke('Abmelden');
-    const anfrage = server.expectOne('/bff/logout');
-    expect(anfrage.request.method).toBe('POST');
-    expect(anfrage.request.headers.get('X-CSRF')).toBe('1');
-    anfrage.flush({ logoutUrl: LOGOUT });
-    await warte();
+  it('REQ-044: discards the data on logout and follows the logout address', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush(ORDERS);
+    await settle();
+    await click('Abmelden');
+    const request = server.expectOne('/bff/logout');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.get('X-CSRF')).toBe('1');
+    request.flush({ logoutUrl: LOGOUT });
+    await settle();
 
-    expect(navigiere).toHaveBeenCalledExactlyOnceWith(LOGOUT);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(LOGOUT);
     expect(element().querySelectorAll('li')).toHaveLength(0);
     expect(element().textContent).not.toContain('Anna Beispiel');
-    expect(aktionen()).toEqual(['Anmelden']);
+    expect(actions()).toEqual(['Anmelden']);
   });
 
-  it('NFR-015: folgt keiner Logout-Adresse ohne https', async () => {
-    await beantworteStart(true);
-    await klicke('Abmelden');
+  it('NFR-015: follows no logout address without https', async () => {
+    await answerStart(true);
+    await click('Abmelden');
     server.expectOne('/bff/logout').flush({ logoutUrl: 'javascript:alert(1)' });
-    await warte();
+    await settle();
 
-    expect(navigiere).not.toHaveBeenCalled();
-    expect(aktionen()).toEqual(['Anmelden']);
-    expect(meldung()).not.toBe('');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(actions()).toEqual(['Anmelden']);
+    expect(message()).not.toBe('');
   });
 
-  it('REQ-044: bleibt angemeldet, wenn das Abmelden fehlschlägt', async () => {
-    await beantworteStart(true);
-    await klicke('Abmelden');
+  it('REQ-044: stays logged in if the logout fails', async () => {
+    await answerStart(true);
+    await click('Abmelden');
     server.expectOne('/bff/logout').flush(null, { status: 503, statusText: 'Unavailable' });
-    await warte();
+    await settle();
 
-    expect(aktionen()).toEqual(['Bestellungen laden', 'Abmelden']);
-    expect(meldung()).toContain('Abmelden ist fehlgeschlagen');
-    expect(navigiere).not.toHaveBeenCalled();
+    expect(actions()).toEqual(['Bestellungen laden', 'Abmelden']);
+    expect(message()).toContain('Abmelden ist fehlgeschlagen');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
-  const STOERUNGEN = [
+  const DISRUPTIONS = [
     ['502', 502, 'Der Dienst ist gerade nicht erreichbar.'],
     ['503', 503, 'Der Dienst ist gerade nicht erreichbar.'],
     ['keine Verbindung', 0, 'Keine Verbindung zum Server.'],
@@ -170,138 +170,138 @@ describe('App', () => {
     ['500', 500, 'Es ist ein Fehler aufgetreten.'],
   ] as const;
 
-  function scheitere(url: string, status: number): void {
-    const anfrage = server.expectOne(url);
+  function fail(url: string, status: number): void {
+    const request = server.expectOne(url);
     if (status === 0) {
-      anfrage.error(new ProgressEvent('error'));
+      request.error(new ProgressEvent('error'));
     } else {
-      anfrage.flush({ detail: 'GEHEIM java.lang.IllegalStateException' }, { status, statusText: 'GEHEIM' });
+      request.flush({ detail: 'SECRET java.lang.IllegalStateException' }, { status, statusText: 'SECRET' });
     }
   }
 
-  const ueberschrift = (): HTMLElement | null => element().querySelector('h1');
+  const heading = (): HTMLElement | null => element().querySelector('h1');
 
-  async function fokussiere(text: string): Promise<HTMLElement> {
-    const ziel = Array.from(element().querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
-    expect(ziel, text).toBeDefined();
-    ziel!.focus();
-    await klicke(text);
-    return ziel!;
+  async function focus(text: string): Promise<HTMLElement> {
+    const target = Array.from(element().querySelectorAll('button')).find((b) => b.textContent?.trim() === text);
+    expect(target, text).toBeDefined();
+    target!.focus();
+    await click(text);
+    return target!;
   }
 
-  it.each(STOERUNGEN)('REQ-045: erklärt beim Start %s und wiederholt nur die Statusprüfung', async (_, status, text) => {
-    scheitere('/bff/user', status);
-    await warte();
+  it.each(DISRUPTIONS)('REQ-045: explains %s at startup and only repeats the status check', async (_, status, text) => {
+    fail('/bff/user', status);
+    await settle();
 
-    expect(meldung()).toContain(text);
-    expect(element().textContent).not.toContain('GEHEIM');
-    // Unbekannter Stand: weder „abgemeldet“ behaupten noch einen Login anbieten.
-    expect(aktionen()).toEqual(['Erneut versuchen']);
+    expect(message()).toContain(text);
+    expect(element().textContent).not.toContain('SECRET');
+    // Unknown state: neither claim to be logged out nor offer a login.
+    expect(actions()).toEqual(['Erneut versuchen']);
 
-    await klicke('Erneut versuchen');
-    await klicke('Erneut versuchen');
-    await beantworteStart(true);
+    await click('Erneut versuchen');
+    await click('Erneut versuchen');
+    await answerStart(true);
 
-    expect(aktionen()).toEqual(['Bestellungen laden', 'Abmelden']);
-    expect(meldung()).toBe('');
-    expect(navigiere).not.toHaveBeenCalled();
+    expect(actions()).toEqual(['Bestellungen laden', 'Abmelden']);
+    expect(message()).toBe('');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('REQ-045: ist abgemeldet, wenn die wiederholte Statusprüfung 401 ergibt', async () => {
-    scheitere('/bff/user', 503);
-    await warte();
-    await klicke('Erneut versuchen');
-    await beantworteStart(false);
+  it('REQ-045: is logged out if the repeated status check yields 401', async () => {
+    fail('/bff/user', 503);
+    await settle();
+    await click('Erneut versuchen');
+    await answerStart(false);
 
-    expect(aktionen()).toEqual(['Anmelden']);
-    expect(meldung()).toBe('Sie sind nicht angemeldet.');
-    expect(navigiere).not.toHaveBeenCalled();
+    expect(actions()).toEqual(['Anmelden']);
+    expect(message()).toBe('Sie sind nicht angemeldet.');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
-  it.each(STOERUNGEN)('REQ-045: erklärt beim Laden %s und lässt den Aufruf wiederholen', async (_, status, text) => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
-    scheitere('/api/bestellungen', status);
-    await warte();
+  it.each(DISRUPTIONS)('REQ-045: explains %s while loading and allows repeating the call', async (_, status, text) => {
+    await answerStart(true);
+    await click('Bestellungen laden');
+    fail('/api/bestellungen', status);
+    await settle();
 
-    expect(meldung()).toContain(text);
-    expect(meldung()).toContain('„Bestellungen laden“ erneut versuchen');
-    expect(element().textContent).not.toContain('GEHEIM');
+    expect(message()).toContain(text);
+    expect(message()).toContain('„Bestellungen laden“ erneut versuchen');
+    expect(element().textContent).not.toContain('SECRET');
 
-    await klicke('Bestellungen laden');
-    server.expectOne('/api/bestellungen').flush(BESTELLUNGEN);
-    await warte();
+    await click('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush(ORDERS);
+    await settle();
     expect(element().querySelectorAll('li')).toHaveLength(1);
   });
 
-  it.each(STOERUNGEN)('REQ-045: behauptet nach %s beim Abmelden keine Abmeldung', async (_, status, text) => {
-    await beantworteStart(true);
-    await klicke('Abmelden');
-    scheitere('/bff/logout', status);
-    await warte();
+  it.each(DISRUPTIONS)('REQ-045: claims no logout after %s while logging out', async (_, status, text) => {
+    await answerStart(true);
+    await click('Abmelden');
+    fail('/bff/logout', status);
+    await settle();
 
-    expect(meldung()).toContain(text);
-    expect(meldung()).toContain('möglicherweise noch angemeldet');
-    expect(meldung()).toContain('„Abmelden“ erneut versuchen');
-    expect(element().textContent).not.toContain('GEHEIM');
-    expect(aktionen()).toEqual(['Bestellungen laden', 'Abmelden']);
+    expect(message()).toContain(text);
+    expect(message()).toContain('möglicherweise noch angemeldet');
+    expect(message()).toContain('„Abmelden“ erneut versuchen');
+    expect(element().textContent).not.toContain('SECRET');
+    expect(actions()).toEqual(['Bestellungen laden', 'Abmelden']);
 
-    await klicke('Abmelden');
+    await click('Abmelden');
     server.expectOne('/bff/logout').flush({ logoutUrl: LOGOUT });
-    await warte();
-    expect(navigiere).toHaveBeenCalledExactlyOnceWith(LOGOUT);
+    await settle();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(LOGOUT);
   });
 
-  it('REQ-045: zeigt bei ungültigem JSON nur die allgemeine Meldung', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
-    server.expectOne('/api/bestellungen').flush('<html>GEHEIM</html>');
-    await warte();
+  it('REQ-045: shows only the general message for invalid JSON', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush('<html>SECRET</html>');
+    await settle();
 
-    expect(meldung()).toContain('Es ist ein Fehler aufgetreten.');
-    expect(element().textContent).not.toContain('GEHEIM');
+    expect(message()).toContain('Es ist ein Fehler aufgetreten.');
+    expect(element().textContent).not.toContain('SECRET');
   });
 
-  it('REQ-045: gilt nach 401 beim Abmelden als abgemeldet und entfernt alte Bestellungen', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
-    server.expectOne('/api/bestellungen').flush(BESTELLUNGEN);
-    await warte();
-    await klicke('Abmelden');
-    scheitere('/bff/logout', 401);
-    await warte();
+  it('REQ-045: counts as logged out after 401 on logout and removes old orders', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
+    server.expectOne('/api/bestellungen').flush(ORDERS);
+    await settle();
+    await click('Abmelden');
+    fail('/bff/logout', 401);
+    await settle();
 
-    expect(aktionen()).toEqual(['Anmelden']);
-    expect(meldung()).toContain('Abmeldung beim Identity Server ist nicht bestätigt');
-    expect(meldung()).toContain('alle Fenster dieses Browsers schließen');
-    expect(navigiere).not.toHaveBeenCalled();
+    expect(actions()).toEqual(['Anmelden']);
+    expect(message()).toContain('Abmeldung beim Identity Server ist nicht bestätigt');
+    expect(message()).toContain('alle Fenster dieses Browsers schließen');
+    expect(navigate).not.toHaveBeenCalled();
     expect(element().querySelectorAll('li')).toHaveLength(0);
     expect(element().textContent).not.toContain('Anna Beispiel');
   });
 
-  it('REQ-045: sagt bei leerer Liste, dass es keine Bestellungen gibt', async () => {
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
+  it('REQ-045: says for an empty list that there are no orders', async () => {
+    await answerStart(true);
+    await click('Bestellungen laden');
     server.expectOne('/api/bestellungen').flush([]);
-    await warte();
+    await settle();
 
-    expect(meldung()).toBe('Es gibt keine Bestellungen.');
+    expect(message()).toBe('Es gibt keine Bestellungen.');
   });
 
-  it('NFR-018: hat genau eine Live-Region und keine zweite Ankündigung über role="alert"', async () => {
+  it('NFR-018: has exactly one live region and no second announcement via role="alert"', async () => {
     const region = element().querySelector('[role="status"]');
-    await beantworteStart(true);
-    await klicke('Bestellungen laden');
-    scheitere('/api/bestellungen', 503);
-    await warte();
+    await answerStart(true);
+    await click('Bestellungen laden');
+    fail('/api/bestellungen', 503);
+    await settle();
 
     expect(element().querySelectorAll('[role="status"], [role="alert"], [aria-live]')).toHaveLength(1);
-    // Dieselbe Region seit dem Start: Nur Änderungen an vorhandenen Regionen werden zuverlässig angekündigt.
+    // The same region since the start: only changes to existing regions are announced reliably.
     expect(element().querySelector('[role="status"]')).toBe(region);
   });
 
-  it('NFR-018: setzt beim ersten Laden keinen Fokus', async () => {
-    await beantworteStart(true);
+  it('NFR-018: sets no focus on the first load', async () => {
+    await answerStart(true);
 
     expect(document.activeElement).toBe(document.body);
   });
@@ -309,37 +309,37 @@ describe('App', () => {
   it.each([
     ['Bestellungen laden', '/api/bestellungen'],
     ['Abmelden', '/bff/logout'],
-  ])('NFR-018: führt den Fokus nach Sitzungsende bei „%s“ zur Überschrift', async (knopf, url) => {
-    await beantworteStart(true);
-    await fokussiere(knopf);
-    scheitere(url, 401);
-    await warte();
+  ])('NFR-018: moves the focus to the heading after the session ends at „%s“', async (button, url) => {
+    await answerStart(true);
+    await focus(button);
+    fail(url, 401);
+    await settle();
 
-    expect(document.activeElement).toBe(ueberschrift());
-    expect(ueberschrift()?.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(heading());
+    expect(heading()?.getAttribute('tabindex')).toBe('-1');
   });
 
-  it('NFR-018: lässt den Fokus auf dem Knopf, wenn er bleibt', async () => {
-    await beantworteStart(true);
-    const knopf = await fokussiere('Bestellungen laden');
-    expect(knopf.getAttribute('aria-disabled')).toBe('true');
-    scheitere('/api/bestellungen', 503);
-    await warte();
+  it('NFR-018: leaves the focus on the button if it stays', async () => {
+    await answerStart(true);
+    const button = await focus('Bestellungen laden');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fail('/api/bestellungen', 503);
+    await settle();
 
-    expect(document.activeElement).toBe(knopf);
+    expect(document.activeElement).toBe(button);
   });
 
-  it('NFR-018: behält den Fokus auf „Erneut versuchen“ und führt ihn nach Erfolg zur Überschrift', async () => {
-    scheitere('/bff/user', 503);
-    await warte();
-    const knopf = await fokussiere('Erneut versuchen');
-    expect(knopf.getAttribute('aria-disabled')).toBe('true');
-    scheitere('/bff/user', 503);
-    await warte();
-    expect(document.activeElement).toBe(knopf);
+  it('NFR-018: keeps the focus on „Erneut versuchen“ and moves it to the heading after success', async () => {
+    fail('/bff/user', 503);
+    await settle();
+    const button = await focus('Erneut versuchen');
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fail('/bff/user', 503);
+    await settle();
+    expect(document.activeElement).toBe(button);
 
-    await klicke('Erneut versuchen');
-    await beantworteStart(true);
-    expect(document.activeElement).toBe(ueberschrift());
+    await click('Erneut versuchen');
+    await answerStart(true);
+    expect(document.activeElement).toBe(heading());
   });
 });

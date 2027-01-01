@@ -1,10 +1,10 @@
 /**
- * Nur relative Pfade zum BFF bekommen den CSRF-Header (REQ-034). Sicherheit: Geprüft wird der Anfang mit
- * genau diesen Präfixen. Absolute Adressen, „//fremd“ und „/\fremd“ (der Browser liest das wie „//fremd“)
- * beginnen nie so und können den Header nicht an eine fremde Origin tragen.
+ * Only relative paths to the BFF get the CSRF header (REQ-034). Security: the start is checked against exactly these
+ * prefixes. Absolute addresses, „//foreign“ and „/\foreign“ (the browser reads this like „//foreign“) never start like
+ * that and cannot carry the header to a foreign origin.
  */
-const EIGENE_PRAEFIXE = ['/bff/', '/api/'];
+const OWN_PREFIXES = ['/bff/', '/api/'];
 
-export function istEigenerPfad(url: string): boolean {
-  return EIGENE_PRAEFIXE.some((praefix) => url.startsWith(praefix));
+export function isOwnPath(url: string): boolean {
+  return OWN_PREFIXES.some((prefix) => url.startsWith(prefix));
 }

@@ -1,18 +1,18 @@
-/** Warum ein Aufruf gescheitert ist, soweit der Client dem Benutzer etwas anderes dazu sagt. */
-export type Ursache = 'abgemeldet' | 'nicht-erreichbar' | 'keine-verbindung' | 'sonstiges';
+/** Why a call failed, as far as the client tells the user something different about it. */
+export type ErrorCause = 'logged-out' | 'unreachable' | 'no-connection' | 'other';
 
-/** Status 0: keine Antwort erhalten. Ohne Status: unbrauchbare Antwort oder Fehler im Client. */
-export function ursache(status: number | undefined): Ursache {
+/** Status 0: no response received. Without status: unusable response or error in the client. */
+export function errorCause(status: number | undefined): ErrorCause {
   switch (status) {
     case 401:
-      return 'abgemeldet';
+      return 'logged-out';
     case 502:
     case 503:
     case 504:
-      return 'nicht-erreichbar';
+      return 'unreachable';
     case 0:
-      return 'keine-verbindung';
+      return 'no-connection';
     default:
-      return 'sonstiges';
+      return 'other';
   }
 }

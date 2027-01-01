@@ -1,18 +1,18 @@
-import { ursache } from './fehler';
+import { errorCause } from './errors';
 
-describe('Ursache eines Fehlers', () => {
+describe('Cause of an error', () => {
   it.each([
-    [401, 'abgemeldet'],
-    [502, 'nicht-erreichbar'],
-    [503, 'nicht-erreichbar'],
-    [504, 'nicht-erreichbar'],
-    [0, 'keine-verbindung'],
-    [200, 'sonstiges'],
-    [403, 'sonstiges'],
-    [404, 'sonstiges'],
-    [500, 'sonstiges'],
-    [undefined, 'sonstiges'],
-  ] as const)('REQ-045: ordnet den Status %s als „%s“ ein', (status, erwartet) => {
-    expect(ursache(status)).toBe(erwartet);
+    [401, 'logged-out'],
+    [502, 'unreachable'],
+    [503, 'unreachable'],
+    [504, 'unreachable'],
+    [0, 'no-connection'],
+    [200, 'other'],
+    [403, 'other'],
+    [404, 'other'],
+    [500, 'other'],
+    [undefined, 'other'],
+  ] as const)('REQ-045: classifies status %s as „%s“', (status, expected) => {
+    expect(errorCause(status)).toBe(expected);
   });
 });

@@ -1,9 +1,9 @@
 import { HttpInterceptorFn } from '@angular/common/http';
-import { istEigenerPfad } from '../domain/eigene-pfade';
+import { isOwnPath } from '../domain/own-paths';
 
 /**
- * Sicherheit (REQ-034): Ein eigener Header lässt sich von fremden Seiten nur nach einem CORS-Preflight
- * senden, den das BFF nicht freigibt. Er geht deshalb ausschließlich an eigene Pfade.
+ * Security (REQ-034): a custom header can be sent by foreign pages only after a CORS preflight, which the BFF does not
+ * permit. It therefore goes exclusively to own paths.
  */
-export const csrfInterceptor: HttpInterceptorFn = (anfrage, weiter) =>
-  weiter(istEigenerPfad(anfrage.url) ? anfrage.clone({ setHeaders: { 'X-CSRF': '1' } }) : anfrage);
+export const csrfInterceptor: HttpInterceptorFn = (request, next) =>
+  next(isOwnPath(request.url) ? request.clone({ setHeaders: { 'X-CSRF': '1' } }) : request);

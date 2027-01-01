@@ -1,33 +1,33 @@
-import { leseAnzeigename, leseBestellungen, leseLogoutAdresse } from './antworten';
+import { readDisplayName, readOrders, readLogoutUrl } from './responses';
 
-describe('Antworten des BFF', () => {
-  it('REQ-044: liest den Anzeigenamen', () => {
-    expect(leseAnzeigename({ anzeigename: 'Anna Beispiel' })).toBe('Anna Beispiel');
+describe('Responses of the BFF', () => {
+  it('REQ-044: reads the display name', () => {
+    expect(readDisplayName({ anzeigename: 'Anna Beispiel' })).toBe('Anna Beispiel');
   });
 
   it.each([null, 'Anna', {}, { anzeigename: 5 }, { anzeigename: '' }])(
-    'REQ-044: weist eine unbrauchbare Benutzer-Antwort ab (%j)',
-    (antwort) => {
-      expect(() => leseAnzeigename(antwort)).toThrow();
+    'REQ-044: rejects an unusable user response (%j)',
+    (response) => {
+      expect(() => readDisplayName(response)).toThrow();
     },
   );
 
-  it('REQ-044: liest die Bestellungen', () => {
-    const bestellung = { nummer: 'B-1001', artikel: 'Filterpapier', menge: 5 };
-    expect(leseBestellungen([bestellung])).toEqual([bestellung]);
-    expect(leseBestellungen([])).toEqual([]);
+  it('REQ-044: reads the orders', () => {
+    const order = { nummer: 'B-1001', artikel: 'Filterpapier', menge: 5 };
+    expect(readOrders([order])).toEqual([{ number: 'B-1001', item: 'Filterpapier', quantity: 5 }]);
+    expect(readOrders([])).toEqual([]);
   });
 
   it.each([null, {}, [null], [{ nummer: 'B-1', artikel: 'x', menge: '5' }]])(
-    'REQ-044: weist eine unbrauchbare Bestell-Antwort ab (%j)',
-    (antwort) => {
-      expect(() => leseBestellungen(antwort)).toThrow();
+    'REQ-044: rejects an unusable order response (%j)',
+    (response) => {
+      expect(() => readOrders(response)).toThrow();
     },
   );
 
-  it('NFR-015: nimmt eine https-Adresse für den Logout an', () => {
-    const adresse = 'https://login.example.com/realms/devcafe/protocol/openid-connect/logout?id_token_hint=x';
-    expect(leseLogoutAdresse({ logoutUrl: adresse })).toBe(adresse);
+  it('NFR-015: accepts an https address for the logout', () => {
+    const address = 'https://login.example.com/realms/devcafe/protocol/openid-connect/logout?id_token_hint=x';
+    expect(readLogoutUrl({ logoutUrl: address })).toBe(address);
   });
 
   it.each([
@@ -36,9 +36,9 @@ describe('Antworten des BFF', () => {
     'http://login.example.com/logout',
     '//login.example.com/logout',
     '/logout',
-    'https://name:geheim@login.example.com/logout',
+    'https://name:secret@login.example.com/logout',
     '',
-  ])('NFR-015: weist die Logout-Adresse „%s“ ab', (logoutUrl) => {
-    expect(() => leseLogoutAdresse({ logoutUrl })).toThrow();
+  ])('NFR-015: rejects the logout address „%s“', (logoutUrl) => {
+    expect(() => readLogoutUrl({ logoutUrl })).toThrow();
   });
 });

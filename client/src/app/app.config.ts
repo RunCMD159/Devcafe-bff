@@ -5,7 +5,7 @@ import { csrfInterceptor } from './data/csrf.interceptor';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    // Sicherheit: Angulars eigener XSRF-Schutz würde Cookies lesen. Den Schutz leistet hier der Header X-CSRF.
+    // Security: Angular's own XSRF protection would read cookies. Here the protection is provided by the X-CSRF header.
     provideHttpClient(withInterceptors([csrfInterceptor]), withNoXsrfProtection()),
   ],
 };

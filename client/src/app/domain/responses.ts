@@ -1,50 +1,50 @@
-/** Prüft die Antworten des BFF, statt ihrer Form zu vertrauen. */
+/** Checks the responses of the BFF instead of trusting their shape. */
 
-export interface Bestellung {
-  readonly nummer: string;
-  readonly artikel: string;
-  readonly menge: number;
+export interface Order {
+  readonly number: string;
+  readonly item: string;
+  readonly quantity: number;
 }
 
-function feld(wert: unknown, name: string): unknown {
-  return typeof wert === 'object' && wert !== null ? (wert as Record<string, unknown>)[name] : undefined;
+function field(value: unknown, name: string): unknown {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[name] : undefined;
 }
 
-function text(wert: unknown, name: string): string {
-  const inhalt = feld(wert, name);
-  if (typeof inhalt !== 'string' || inhalt === '') {
-    throw new Error(`Antwort ohne „${name}“`);
+function text(value: unknown, name: string): string {
+  const content = field(value, name);
+  if (typeof content !== 'string' || content === '') {
+    throw new Error(`Response without „${name}“`);
   }
-  return inhalt;
+  return content;
 }
 
-/** Einzige Stelle, die den Feldnamen der Antwort von GET /bff/user kennt. */
-export function leseAnzeigename(antwort: unknown): string {
-  return text(antwort, 'anzeigename');
+/** The only place that knows the field name of the response of GET /bff/user. */
+export function readDisplayName(response: unknown): string {
+  return text(response, 'anzeigename');
 }
 
-export function leseBestellungen(antwort: unknown): Bestellung[] {
-  if (!Array.isArray(antwort)) {
-    throw new Error('Bestellungen sind keine Liste');
+export function readOrders(response: unknown): Order[] {
+  if (!Array.isArray(response)) {
+    throw new Error('Orders are not a list');
   }
-  return antwort.map((eintrag: unknown) => {
-    const menge = feld(eintrag, 'menge');
-    if (typeof menge !== 'number') {
-      throw new Error('Antwort ohne „menge“');
+  return response.map((entry: unknown) => {
+    const quantity = field(entry, 'menge');
+    if (typeof quantity !== 'number') {
+      throw new Error('Response without „menge“');
     }
-    return { nummer: text(eintrag, 'nummer'), artikel: text(eintrag, 'artikel'), menge };
+    return { number: text(entry, 'nummer'), item: text(entry, 'artikel'), quantity };
   });
 }
 
 /**
- * Sicherheit: Der Browser navigiert nur zu absoluten https-Adressen ohne Zugangsdaten. „javascript:“ und
- * „data:“ würden Code ausführen, http gäbe das ID Token in der Adresse unverschlüsselt preis. Den Host
- * prüft der Client nicht: Er kennt den Identity Server nicht, und die Adresse kommt vom eigenen BFF.
+ * Security: the browser only navigates to absolute https addresses without credentials. „javascript:“ and „data:“ would
+ * execute code, http would reveal the ID token in the address unencrypted. The client does not check the host: it does
+ * not know the identity server, and the address comes from the own BFF.
  */
-export function leseLogoutAdresse(antwort: unknown): string {
-  const adresse = new URL(text(antwort, 'logoutUrl'));
-  if (adresse.protocol !== 'https:' || adresse.username !== '' || adresse.password !== '') {
-    throw new Error('Unzulässige Logout-Adresse');
+export function readLogoutUrl(response: unknown): string {
+  const address = new URL(text(response, 'logoutUrl'));
+  if (address.protocol !== 'https:' || address.username !== '' || address.password !== '') {
+    throw new Error('Inadmissible logout address');
   }
-  return adresse.href;
+  return address.href;
 }

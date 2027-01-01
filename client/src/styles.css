@@ -1,4 +1,4 @@
-/* Alle Stile global in einer Datei: Stile an Komponenten fügte Angular als <style> ein, was die CSP verbietet. */
+/* All styles global in one file: Angular would insert component styles as <style>, which the CSP forbids. */
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
@@ -12,13 +12,13 @@ body {
   overflow-wrap: anywhere;
 }
 
-.aktionen {
+.actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
 }
 
-.aktion {
+.action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -34,13 +34,13 @@ body {
   cursor: pointer;
 }
 
-.aktion[aria-disabled='true'] {
+.action[aria-disabled='true'] {
   border-style: dashed;
   cursor: progress;
 }
 
 :focus-visible {
-  /* Textfarbe statt Highlight: So hat der Fokusrahmen denselben Kontrast wie der Text. */
+  /* Text color instead of Highlight: this way the focus ring has the same contrast as the text. */
   outline: 3px solid currentColor;
   outline-offset: 3px;
 }

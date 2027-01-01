@@ -3,37 +3,37 @@ import { TestBed } from '@angular/core/testing';
 import { appConfig } from '../app.config';
 import { BffRepository } from './bff.repository';
 
-describe('BffRepository ohne Antwort', () => {
+describe('BffRepository without response', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  // Mit dem echten HTTP-Backend: Nur so ist belegt, dass das Zeitlimit den Aufruf wirklich abbricht.
-  it.each(['anzeigename', 'bestellungen', 'abmelden'] as const)(
-    'REQ-045: bricht „%s“ nach 10 Sekunden ab und meldet Status 0',
-    async (aufruf) => {
-      let abbruch: AbortSignal | undefined;
+  // With the real HTTP backend: only this proves that the timeout really aborts the call.
+  it.each(['displayName', 'orders', 'logOut'] as const)(
+    'REQ-045: aborts „%s“ after 10 seconds and reports status 0',
+    async (call) => {
+      let abortSignal: AbortSignal | undefined;
       vi.stubGlobal('fetch', (_: string, init: RequestInit) => {
-        abbruch = init.signal ?? undefined;
-        return new Promise((_fertig, fehler) =>
-          abbruch?.addEventListener('abort', () => fehler(abbruch?.reason)),
+        abortSignal = init.signal ?? undefined;
+        return new Promise((_resolve, errors) =>
+          abortSignal?.addEventListener('abort', () => errors(abortSignal?.reason)),
         );
       });
       vi.useFakeTimers();
       TestBed.configureTestingModule({ providers: appConfig.providers });
 
-      const ergebnis = TestBed.inject(BffRepository)
-        [aufruf]()
-        .catch((fehler: unknown) => fehler);
+      const result = TestBed.inject(BffRepository)
+        [call]()
+        .catch((errors: unknown) => errors);
       await vi.advanceTimersByTimeAsync(9_999);
-      expect(abbruch?.aborted).toBe(false);
+      expect(abortSignal?.aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
 
-      expect(abbruch?.aborted).toBe(true);
-      const fehler = await ergebnis;
-      expect(fehler).toBeInstanceOf(HttpErrorResponse);
-      expect((fehler as HttpErrorResponse).status).toBe(0);
+      expect(abortSignal?.aborted).toBe(true);
+      const errors = await result;
+      expect(errors).toBeInstanceOf(HttpErrorResponse);
+      expect((errors as HttpErrorResponse).status).toBe(0);
     },
   );
 });

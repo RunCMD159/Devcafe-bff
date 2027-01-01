@@ -17,13 +17,13 @@ describe('csrfInterceptor', () => {
 
   afterEach(() => server.verify());
 
-  it('REQ-034: ergänzt X-CSRF bei eigenen Pfaden', () => {
+  it('REQ-034: adds X-CSRF for own paths', () => {
     http.get('/api/bestellungen').subscribe();
     expect(server.expectOne('/api/bestellungen').request.headers.get('X-CSRF')).toBe('1');
   });
 
-  it.each(['//fremd.example/api/x', 'https://fremd.example/bff/user'])(
-    'REQ-034: ergänzt nichts bei %s',
+  it.each(['//foreign.example/api/x', 'https://foreign.example/bff/user'])(
+    'REQ-034: adds nothing for %s',
     (url) => {
       http.get(url).subscribe();
       expect(server.expectOne(url).request.headers.has('X-CSRF')).toBe(false);

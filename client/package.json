@@ -13,10 +13,10 @@
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
     "test": "ng test --watch=false",
     "build": "ng build",
-    "check:ausgabe": "node pruefe-ausgabe.mjs dist/app/browser",
+    "check:output": "node check-output.mjs dist/app/browser",
     "scan:pakete": "pnpm audit --audit-level high",
     "sbom": "pnpm sbom --sbom-format cyclonedx --sbom-type application > dist/sbom.cdx.json",
-    "gate": "pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:ausgabe && pnpm run scan:pakete && pnpm run sbom"
+    "gate": "pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:output && pnpm run scan:pakete && pnpm run sbom"
   },
   "dependencies": {
     "@angular/common": "22.3.4",

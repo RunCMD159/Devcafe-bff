@@ -1,7 +1,7 @@
 import { InjectionToken } from '@angular/core';
 
-/** Verlassen der Anwendung; als Token, damit Tests nicht wirklich navigieren. */
-export const NAVIGATION = new InjectionToken<(adresse: string) => void>('NAVIGATION', {
+/** Leaving the application; as a token so that tests do not really navigate. */
+export const NAVIGATION = new InjectionToken<(address: string) => void>('NAVIGATION', {
   providedIn: 'root',
-  factory: () => (adresse: string) => window.location.assign(adresse),
+  factory: () => (address: string) => window.location.assign(address),
 });
