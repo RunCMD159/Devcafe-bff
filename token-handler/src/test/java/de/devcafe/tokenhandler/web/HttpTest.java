@@ -2,8 +2,8 @@ package de.devcafe.tokenhandler.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import de.devcafe.tokenhandler.SitzungsAblage;
-import de.devcafe.tokenhandler.ablage.Sitzungen;
+import de.devcafe.tokenhandler.SessionStore;
+import de.devcafe.tokenhandler.store.Sessions;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -23,84 +23,84 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 
-/** Echtes HTTP gegen die gestartete Testanwendung; Sessions entstehen über den internen Dienst. */
+/** Real HTTP against the started test application; sessions are created via the internal service. */
 abstract class HttpTest {
 
   static final String NAME = "Erika Erfunden";
 
-  /** Erfundene Werte, bei jedem Lauf neu: Nach ihnen wird in Logs und Antworten gesucht. */
-  static final String ACCESS = zufall();
-  static final String REFRESH = zufall();
-  static final String ID_TOKEN = zufall();
+  /** Made-up values, new on every run: logs and responses are searched for them. */
+  static final String ACCESS = randomness();
+  static final String REFRESH = randomness();
+  static final String ID_TOKEN = randomness();
 
   @LocalServerPort
   int port;
 
   @Autowired
-  Sitzungen sitzungen;
+  Sessions sessions;
 
   @Autowired
-  SitzungsAblage ablage;
+  SessionStore store;
 
   @Autowired
-  Testanwendung.Stelluhr uhr;
+  TestApplication.SettableClock clock;
 
   @Autowired
-  Testanwendung.Ziele ziele;
+  TestApplication.Targets targets;
 
   private HttpClient browser;
 
   @BeforeEach
-  void oeffne() {
+  void open() {
     browser = HttpClient.newHttpClient();
-    ziele.angekommen.set(0);
+    targets.arrived.set(0);
   }
 
   @AfterEach
-  void schliesse() {
+  void close() {
     browser.close();
   }
 
-  static String zufall() {
+  static String randomness() {
     var bytes = new byte[32];
     new SecureRandom().nextBytes(bytes);
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   }
 
-  String anmelden() {
-    var registrierung = ClientRegistration.withRegistrationId("test").clientId("kunde")
+  String logIn() {
+    var registration = ClientRegistration.withRegistrationId("test").clientId("customer")
         .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
         .tokenUri("https://login.example.com/token").build();
-    var jetzt = Instant.parse("2026-12-30T08:00:00Z");
-    var client = new OAuth2AuthorizedClient(registrierung, "erika",
-        new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, ACCESS, jetzt, jetzt.plusSeconds(60),
+    var now = Instant.parse("2026-12-30T08:00:00Z");
+    var client = new OAuth2AuthorizedClient(registration, "erika",
+        new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, ACCESS, now, now.plusSeconds(60),
             Set.of("openid")),
-        new OAuth2RefreshToken(REFRESH, jetzt));
-    return sitzungen.anlegen(client, ID_TOKEN, NAME);
+        new OAuth2RefreshToken(REFRESH, now));
+    return sessions.create(client, ID_TOKEN, NAME);
   }
 
   /**
-   * @param kennung Wert des Session-Cookies oder {@code null} für keines
-   * @param kopf weitere Header als Paare aus Name und Wert
+   * @param id value of the session cookie, or {@code null} for none
+   * @param headerValue further headers as pairs of name and value
    */
-  HttpResponse<String> sende(String methode, String pfad, String kennung, String... kopf)
+  HttpResponse<String> send(String methode, String path, String id, String... headerValue)
       throws IOException, InterruptedException {
-    var anfrage = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + pfad))
+    var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
         .method(methode, HttpRequest.BodyPublishers.noBody());
-    if (kennung != null) {
-      anfrage.header("Cookie", "__Host-session=" + kennung);
+    if (id != null) {
+      request.header("Cookie", "__Host-session=" + id);
     }
-    if (kopf.length > 0) {
-      anfrage.headers(kopf);
+    if (headerValue.length > 0) {
+      request.headers(headerValue);
     }
-    var antwort = browser.send(anfrage.build(), HttpResponse.BodyHandlers.ofString());
-    // Die Library benutzt nie eine HttpSession (ADR 0002).
-    assertThat(antwort.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("JSESSIONID"));
-    return antwort;
+    var response = browser.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    // The library never uses an HttpSession (ADR 0002).
+    assertThat(response.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("JSESSIONID"));
+    return response;
   }
 
-  /** Wie der Client: mit Pflicht-Header. */
-  HttpResponse<String> mitKopf(String methode, String pfad, String kennung) throws IOException, InterruptedException {
-    return sende(methode, pfad, kennung, "X-CSRF", "1");
+  /** Like the client: with the mandatory header. */
+  HttpResponse<String> withHeader(String methode, String path, String id) throws IOException, InterruptedException {
+    return send(methode, path, id, "X-CSRF", "1");
   }
 }

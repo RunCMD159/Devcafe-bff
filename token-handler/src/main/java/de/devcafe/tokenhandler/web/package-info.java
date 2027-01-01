@@ -1,2 +1,2 @@
-/** Intern, kein Teil der Schnittstelle: Prüfung von Session und CSRF-Header, Fehlerantworten und Endpunkte. */
+/** Internal, not part of the interface: check of session and CSRF header, error responses and endpoints. */
 package de.devcafe.tokenhandler.web;

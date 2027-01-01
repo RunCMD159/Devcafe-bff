@@ -3,21 +3,21 @@ package de.devcafe.tokenhandler;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 
 /**
- * Liefert das Access Token zur Session der laufenden Anfrage, etwa für ein Gateway, das es weiterreicht. Die Library
- * stellt die Bean bereit. Erneuert wird nur, wenn eine Anwendung hier nachfragt (REQ-038).
+ * Provides the access token for the session of the current request, for example to a gateway that passes it on. The
+ * library provides the bean. Tokens are only refreshed when an application asks here (REQ-038).
  *
- * <p>Aufzurufen im Thread der Anfrage, hinter der Filterkette der Library. Die beiden Ausnahmen braucht die Anwendung
- * nicht zu behandeln: Aus einem Controller oder einer {@code RouterFunction} beantwortet die Library sie selbst, vor
- * jedem {@code @ExceptionHandler} der Anwendung.
+ * <p>To be called on the request thread, behind the filter chain of the library. The application does not need to
+ * handle the two exceptions: from a controller or a {@code RouterFunction} the library answers them itself, before any
+ * {@code @ExceptionHandler} of the application.
  */
 public interface AccessTokens {
 
   /**
-   * @return ein Access Token, das nicht kurz vor dem Ablauf steht: Erneuert wird ab 10 Sekunden Restlaufzeit, bei
-   *     Tokens mit weniger als 20 Sekunden Laufzeit ab deren Hälfte. Liefert der Identity Server selbst ein kürzeres,
-   *     kommt es so zurück. Ohne Angabe zur Laufzeit gelten 60 Sekunden.
-   * @throws SitzungBeendet wenn es keine Session (mehr) gibt; Antwort 401
-   * @throws AccessTokenNichtVerfuegbar wenn gerade nicht erneuert werden kann; Antwort 503, die Session bleibt
+   * @return an access token that is not about to expire: it is refreshed from 10 seconds of remaining lifetime, for
+   * tokens with a lifetime below 20 seconds from half of it. If the identity server itself issues a shorter one, it is
+   * returned as is. Without a stated lifetime, 60 seconds apply.
+   * @throws SessionEnded if there is no session (any more); response 401
+   * @throws AccessTokenUnavailable if refreshing is not possible right now; response 503, the session remains
    */
-  OAuth2AccessToken gueltiges();
+  OAuth2AccessToken validOne();
 }

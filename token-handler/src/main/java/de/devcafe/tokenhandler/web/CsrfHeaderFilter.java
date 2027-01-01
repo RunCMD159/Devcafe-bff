@@ -14,42 +14,42 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Schutz vor CSRF durch den Pflicht-Header {@code X-CSRF: 1} (REQ-034), anstelle des Token-Verfahrens von Spring.
+ * Protection against CSRF through the mandatory header {@code X-CSRF: 1} (REQ-034), instead of the Spring token method.
  *
- * <p>Warum das schützt: Eine fremde Seite, auch auf einer Nachbar-Subdomain, kann diesen Header nur nach einem
- * CORS-Preflight senden, und auf geschützten Pfaden gibt es nie eine CORS-Freigabe. SameSite allein genügt nicht, weil
- * Subdomains dieselbe Site sind. Geprüft wird jede Methode, auch GET. Der Filter läuft nach der Anmeldeprüfung: erst
- * 401, dann 403 (REQ-033).
+ * <p>Why this protects: a foreign page, even on a neighbouring subdomain, can send this header only after a CORS
+ * preflight, and on protected paths there is never a CORS permission. SameSite alone is not enough, because subdomains
+ * are the same site. Every method is checked, including GET. The filter runs after the authentication check: first 401,
+ * then 403 (REQ-033).
  */
 public class CsrfHeaderFilter extends OncePerRequestFilter {
 
   private static final Logger LOG = LoggerFactory.getLogger(CsrfHeaderFilter.class);
 
-  private final RequestMatcher ausgenommen;
+  private final RequestMatcher excluded;
 
-  public CsrfHeaderFilter(RequestMatcher ausgenommen) {
-    this.ausgenommen = ausgenommen;
+  public CsrfHeaderFilter(RequestMatcher excluded) {
+    this.excluded = excluded;
   }
 
-  /** Genau ein Header mit dem Wert 1. */
-  static boolean kopfVorhanden(HttpServletRequest anfrage) {
-    return List.of("1").equals(Collections.list(anfrage.getHeaders("X-CSRF")));
-  }
-
-  @Override
-  protected boolean shouldNotFilter(HttpServletRequest anfrage) {
-    return ausgenommen.matches(anfrage);
+  /** Exactly one header with the value 1. */
+  static boolean headerPresent(HttpServletRequest request) {
+    return List.of("1").equals(Collections.list(request.getHeaders("X-CSRF")));
   }
 
   @Override
-  protected void doFilterInternal(HttpServletRequest anfrage, HttpServletResponse antwort, FilterChain kette)
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    return excluded.matches(request);
+  }
+
+  @Override
+  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    if (!kopfVorhanden(anfrage)) {
-      // Ohne Pfad und Werte: Beides bestimmt der Aufrufer (NFR-016).
-      LOG.warn("Anfrage ohne gültigen Header X-CSRF abgewiesen.");
-      Antworten.problem(antwort, HttpStatus.FORBIDDEN);
+    if (!headerPresent(request)) {
+      // Without path and values: both are determined by the caller (NFR-016).
+      LOG.warn("Rejected a request without a valid X-CSRF header.");
+      ProblemResponses.problem(response, HttpStatus.FORBIDDEN);
       return;
     }
-    kette.doFilter(anfrage, antwort);
+    chain.doFilter(request, response);
   }
 }

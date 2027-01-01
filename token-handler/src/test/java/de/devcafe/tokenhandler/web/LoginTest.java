@@ -6,10 +6,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
-import de.devcafe.tokenhandler.SitzungsAblage;
-import de.devcafe.tokenhandler.testserver.Aufruf;
-import de.devcafe.tokenhandler.testserver.Endpunkt;
-import de.devcafe.tokenhandler.testserver.Stoerung;
+import de.devcafe.tokenhandler.SessionStore;
+import de.devcafe.tokenhandler.testserver.Call;
+import de.devcafe.tokenhandler.testserver.Endpoint;
+import de.devcafe.tokenhandler.testserver.Disruption;
 import de.devcafe.tokenhandler.testserver.TestIdentityServer;
 import java.io.IOException;
 import java.net.URI;
@@ -45,488 +45,488 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-/** Login und Callback über echtes HTTP, mit dem Test-Identity-Server per HTTPS. */
-@SpringBootTest(classes = Testanwendung.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(LoginTest.Vertrauenswuerdig.class)
+/** Login and callback over real HTTP, with the test identity server via HTTPS. */
+@SpringBootTest(classes = TestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(LoginTest.Trusted.class)
 @ExtendWith(OutputCaptureExtension.class)
 class LoginTest extends HttpTest {
 
-  private static final String RUECKADRESSE = "https://app.example.com/bff/callback";
-  // Lebt bis zum Ende der JVM: Der zwischengespeicherte Kontext braucht ihn so lange.
-  private static final TestIdentityServer IDP = TestIdentityServer.starte();
+  private static final String REDIRECT_URI = "https://app.example.com/bff/callback";
+  // Lives until the end of the JVM: the cached context needs it for that long.
+  private static final TestIdentityServer IDP = TestIdentityServer.start();
 
   @TestConfiguration(proxyBeanMethods = false)
-  static class Vertrauenswuerdig {
+  static class Trusted {
     @Bean
     SSLContext tokenHandlerSslContext() {
-      return IDP.vertrauen().sslContext();
+      return IDP.trust().sslContext();
     }
   }
 
   @DynamicPropertySource
-  static void einstellungen(DynamicPropertyRegistry registry) {
+  static void properties(DynamicPropertyRegistry registry) {
     registry.add("token-handler.issuer", IDP::issuer);
     registry.add("token-handler.client-id", IDP::clientId);
-    registry.add("token-handler.client-secret", IDP::clientGeheimnis);
-    registry.add("token-handler.redirect-uri", () -> RUECKADRESSE);
+    registry.add("token-handler.client-secret", IDP::clientSecretValue);
+    registry.add("token-handler.redirect-uri", () -> REDIRECT_URI);
   }
 
   @Autowired
-  ApplicationContext kontext;
+  ApplicationContext context;
 
-  /** Die echte Ablage, deren Aufrufe sich im Einzelfall scheitern lassen. */
+  /** The real store whose calls can be made to fail in individual cases. */
   @MockitoSpyBean
-  SitzungsAblage gestoerteAblage;
+  SessionStore disruptedStore;
 
-  /** Alles, was die Anwendung an den Browser gesendet hat. */
-  private final List<String> gesendet = new ArrayList<>();
+  /** Everything the application has sent to the browser. */
+  private final List<String> sent = new ArrayList<>();
 
-  /** Ein begonnener Login: Cookie und Ziel beim Identity Server. */
-  private record Beginn(String cookie, URI ziel) {
+  /** A started login: cookie and target at the identity server. */
+  private record Start(String cookie, URI target) {
     Map<String, String> parameter() {
-      return LoginTest.parameter(ziel);
+      return LoginTest.parameter(target);
     }
   }
 
   @BeforeEach
-  void frisch() {
-    IDP.zuruecksetzen();
+  void fresh() {
+    IDP.reset();
   }
 
-  private static Map<String, String> parameter(URI adresse) {
-    var werte = new LinkedHashMap<String, String>();
-    for (var paar : adresse.getRawQuery().split("&")) {
-      var teile = paar.split("=", 2);
-      werte.put(teile[0], URLDecoder.decode(teile[1], StandardCharsets.UTF_8));
+  private static Map<String, String> parameter(URI address) {
+    var values = new LinkedHashMap<String, String>();
+    for (var pair : address.getRawQuery().split("&")) {
+      var parts = pair.split("=", 2);
+      values.put(parts[0], URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
     }
-    return werte;
+    return values;
   }
 
-  private static URI mitParameter(URI adresse, String name, String wert) {
-    var text = adresse.toString().replaceFirst("([?&]" + name + "=)[^&]*", "$1" + wert);
-    assertThat(text.equals(adresse.toString())).isFalse();
+  private static URI withParameter(URI address, String name, String value) {
+    var text = address.toString().replaceFirst("([?&]" + name + "=)[^&]*", "$1" + value);
+    assertThat(text.equals(address.toString())).isFalse();
     return URI.create(text);
   }
 
-  private HttpResponse<String> merke(HttpResponse<String> antwort) {
-    gesendet.add(antwort.headers().map() + antwort.body());
-    return antwort;
+  private HttpResponse<String> remember(HttpResponse<String> response) {
+    sent.add(response.headers().map() + response.body());
+    return response;
   }
 
-  private static String cookie(HttpResponse<?> antwort, String name) {
-    return antwort.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith(name + "="))
+  private static String cookie(HttpResponse<?> response, String name) {
+    return response.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith(name + "="))
         .findFirst().orElseThrow();
   }
 
-  private static String wert(String cookie) {
+  private static String value(String cookie) {
     return cookie.substring(cookie.indexOf('=') + 1, cookie.indexOf(';'));
   }
 
-  private Beginn beginne() throws Exception {
-    var antwort = merke(sende("GET", "/bff/login", null));
-    assertThat(antwort.statusCode()).isEqualTo(302);
-    return new Beginn(wert(cookie(antwort, "__Host-login")),
-        URI.create(antwort.headers().firstValue("Location").orElseThrow()));
+  private Start begin() throws Exception {
+    var response = remember(send("GET", "/bff/login", null));
+    assertThat(response.statusCode()).isEqualTo(302);
+    return new Start(value(cookie(response, "__Host-login")),
+        URI.create(response.headers().firstValue("Location").orElseThrow()));
   }
 
-  /** Der Browser folgt der Rückleitung des Identity Servers. */
-  private HttpResponse<String> rueckkehr(URI ziel, String loginCookie, String sitzung)
+  /** The browser follows the redirect back of the identity server. */
+  private HttpResponse<String> returnTrip(URI target, String loginCookie, String session)
       throws IOException, InterruptedException {
     var cookies = new ArrayList<String>();
     if (loginCookie != null) {
       cookies.add("__Host-login=" + loginCookie);
     }
-    if (sitzung != null) {
-      cookies.add("__Host-session=" + sitzung);
+    if (session != null) {
+      cookies.add("__Host-session=" + session);
     }
-    var pfad = ziel.getRawPath() + (ziel.getRawQuery() == null ? "" : "?" + ziel.getRawQuery());
-    return merke(cookies.isEmpty() ? sende("GET", pfad, null)
-        : sende("GET", pfad, null, "Cookie", String.join("; ", cookies)));
+    var path = target.getRawPath() + (target.getRawQuery() == null ? "" : "?" + target.getRawQuery());
+    return remember(cookies.isEmpty() ? send("GET", path, null)
+        : send("GET", path, null, "Cookie", String.join("; ", cookies)));
   }
 
-  private void abgebrochen(HttpResponse<String> antwort, int status) {
-    assertThat(antwort.statusCode()).isEqualTo(status);
-    assertThat(antwort.body()).matches("\\{\"title\":\"[A-Za-z ]+\",\"status\":" + status + "}");
-    assertThat(antwort.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("__Host-session"));
-    assertThat(antwort.headers().firstValue("Cache-Control")).hasValue("no-store");
-    assertThat(antwort.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
+  private void aborted(HttpResponse<String> response, int status) {
+    assertThat(response.statusCode()).isEqualTo(status);
+    assertThat(response.body()).matches("\\{\"title\":\"[A-Za-z ]+\",\"status\":" + status + "}");
+    assertThat(response.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("__Host-session"));
+    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
   }
 
-  // --- Login starten (REQ-025) --------------------------------------------------------------------------------------
+  // --- Start login (REQ-025) ----------------------------------------------------------------------------------------
 
   @Test
-  @DisplayName("REQ-025: /bff/login leitet mit Authorization Code, PKCE S256, state und Nonce zum Identity Server")
-  void weiterleitung() throws Exception {
-    var antwort = sende("GET", "/bff/login", null, "X-Forwarded-Host", "boese.example.org");
+  @DisplayName("REQ-025: /bff/login redirects to the identity server with authorization code, PKCE S256, state and nonce")
+  void forwarding() throws Exception {
+    var response = send("GET", "/bff/login", null, "X-Forwarded-Host", "evil.example.org");
 
-    assertThat(antwort.statusCode()).isEqualTo(302);
-    var ziel = URI.create(antwort.headers().firstValue("Location").orElseThrow());
-    assertThat(ziel.toString()).startsWith(IDP.autorisierungsAdresse() + "?");
-    var p = parameter(ziel);
+    assertThat(response.statusCode()).isEqualTo(302);
+    var target = URI.create(response.headers().firstValue("Location").orElseThrow());
+    assertThat(target.toString()).startsWith(IDP.authorizationAddress() + "?");
+    var p = parameter(target);
     assertThat(p).containsEntry("response_type", "code").containsEntry("code_challenge_method", "S256")
-        .containsEntry("client_id", IDP.clientId()).containsEntry("redirect_uri", RUECKADRESSE)
+        .containsEntry("client_id", IDP.clientId()).containsEntry("redirect_uri", REDIRECT_URI)
         .containsKeys("state", "nonce", "code_challenge").doesNotContainKey("code_verifier");
     assertThat(p.get("scope").split(" ")).contains("openid", "profile");
-    assertThat(antwort.headers().firstValue("Cache-Control")).hasValue("no-store");
-    assertThat(antwort.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
+    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
   }
 
   @Test
-  @DisplayName("REQ-025: Die Antwort setzt __Host-login und enthält keinen PKCE-Verifier")
+  @DisplayName("REQ-025: The response sets __Host-login and contains no PKCE verifier")
   void loginCookie() throws Exception {
-    var antwort = sende("GET", "/bff/login", null);
+    var response = send("GET", "/bff/login", null);
 
-    var cookie = cookie(antwort, "__Host-login");
+    var cookie = cookie(response, "__Host-login");
     assertThat(cookie).contains("Secure", "HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=600")
         .doesNotContain("Domain");
-    assertThat(antwort.headers().allValues("Set-Cookie")).hasSize(1);
-    assertThat(antwort.body()).isEmpty();
-    assertThat(antwort.headers().map().toString()).doesNotContain("code_verifier");
+    assertThat(response.headers().allValues("Set-Cookie")).hasSize(1);
+    assertThat(response.body()).isEmpty();
+    assertThat(response.headers().map().toString()).doesNotContain("code_verifier");
   }
 
-  // --- Login abschließen (REQ-026, REQ-029) -------------------------------------------------------------------------
+  // --- Complete login (REQ-026, REQ-029) ----------------------------------------------------------------------------
 
   @Test
-  @DisplayName("REQ-026: Ein gültiger Callback ergibt 303 zur Startseite, setzt die Session und löscht __Host-login")
-  void erfolg() throws Exception {
-    var beginn = beginne();
+  @DisplayName("REQ-026: A valid callback yields 303 to the start page, sets the session and deletes __Host-login")
+  void success() throws Exception {
+    var start = begin();
 
-    var antwort = rueckkehr(IDP.anmelden(beginn.ziel()), beginn.cookie(), null);
+    var response = returnTrip(IDP.logIn(start.target()), start.cookie(), null);
 
-    assertThat(antwort.statusCode()).isEqualTo(303);
-    assertThat(antwort.headers().firstValue("Location")).hasValue("/");
-    assertThat(antwort.headers().firstValue("Cache-Control")).hasValue("no-store");
-    assertThat(antwort.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
-    assertThat(cookie(antwort, "__Host-login")).contains("Max-Age=0");
-    var sitzung = cookie(antwort, "__Host-session");
-    assertThat(sitzung).contains("Secure", "HttpOnly", "SameSite=Strict", "Path=/").doesNotContain("Domain", "Max-Age");
+    assertThat(response.statusCode()).isEqualTo(303);
+    assertThat(response.headers().firstValue("Location")).hasValue("/");
+    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
+    assertThat(cookie(response, "__Host-login")).contains("Max-Age=0");
+    var session = cookie(response, "__Host-session");
+    assertThat(session).contains("Secure", "HttpOnly", "SameSite=Strict", "Path=/").doesNotContain("Domain", "Max-Age");
 
-    var inhalt = ablage.lesen(wert(sitzung)).orElseThrow();
-    assertThat(inhalt.client().getRefreshToken() != null).isTrue();
-    assertThat(IDP.geheimeWerte().contains(inhalt.idToken())).isTrue();
-    var benutzer = mitKopf("GET", "/bff/user", wert(sitzung));
-    assertThat(benutzer.body()).isEqualTo("{\"anzeigename\":\"Anna Beispiel\"}");
-    assertThat(IDP.codeEinloesungen()).isEqualTo(1);
-    // Keine zweite Ablage für Tokens neben der Session.
-    assertThat(kontext.getBeanNamesForType(OAuth2AuthorizedClientService.class)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("REQ-026: Die vor dem Login gesetzte Session ist danach ungültig")
-  void alteSession() throws Exception {
-    var alt = anmelden();
-    var beginn = beginne();
-
-    var antwort = rueckkehr(IDP.anmelden(beginn.ziel()), beginn.cookie(), alt);
-
-    var neu = wert(cookie(antwort, "__Host-session"));
-    assertThat(neu.equals(alt)).isFalse();
-    assertThat(mitKopf("GET", "/bff/user", alt).statusCode()).isEqualTo(401);
-    assertThat(mitKopf("GET", "/bff/user", neu).statusCode()).isEqualTo(200);
+    var content = store.read(value(session)).orElseThrow();
+    assertThat(content.client().getRefreshToken() != null).isTrue();
+    assertThat(IDP.secretValues().contains(content.idToken())).isTrue();
+    var user = withHeader("GET", "/bff/user", value(session));
+    assertThat(user.body()).isEqualTo("{\"anzeigename\":\"Anna Beispiel\"}");
+    assertThat(IDP.codeRedemptions()).isEqualTo(1);
+    // No second store for tokens next to the session.
+    assertThat(context.getBeanNamesForType(OAuth2AuthorizedClientService.class)).isEmpty();
   }
 
   @Test
-  @DisplayName("REQ-029: Keine Antwort von Login, Callback und Benutzer enthält ein Token")
-  void keineTokens() throws Exception {
-    var beginn = beginne();
-    var antwort = rueckkehr(IDP.anmelden(beginn.ziel()), beginn.cookie(), null);
-    merke(mitKopf("GET", "/bff/user", wert(cookie(antwort, "__Host-session"))));
+  @DisplayName("REQ-026: The session set before the login is invalid afterwards")
+  void oldSession() throws Exception {
+    var old = logIn();
+    var start = begin();
 
-    var alles = String.join("\n", gesendet);
-    assertThat(IDP.geheimeWerte()).hasSizeGreaterThan(3);
-    assertThat(IDP.geheimeWerte().stream().noneMatch(alles::contains)).isTrue();
-  }
+    var response = returnTrip(IDP.logIn(start.target()), start.cookie(), old);
 
-  // --- Ungültiger Callback (REQ-027) --------------------------------------------------------------------------------
-
-  @Test
-  @DisplayName("REQ-027: Fehlender oder falscher state und fremdes Cookie ergeben 400 und verbrauchen den Login nicht")
-  void falscherState() throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    var alt = anmelden();
-
-    var code = parameter(ziel).get("code");
-    abgebrochen(rueckkehr(URI.create(RUECKADRESSE + "?code=" + code), beginn.cookie(), alt), 400);
-    abgebrochen(rueckkehr(mitParameter(ziel, "state", "falsch"), beginn.cookie(), alt), 400);
-    abgebrochen(rueckkehr(ziel, null, alt), 400);
-    abgebrochen(rueckkehr(ziel, zufall(), alt), 400);
-    abgebrochen(rueckkehr(URI.create(RUECKADRESSE), beginn.cookie(), alt), 400);
-    assertThat(IDP.codeEinloesungen()).isZero();
-    // Ein fremder Callback meldet niemanden ab.
-    assertThat(mitKopf("GET", "/bff/user", alt).statusCode()).isEqualTo(200);
-
-    assertThat(rueckkehr(ziel, beginn.cookie(), null).statusCode()).isEqualTo(303);
+    var renewed = value(cookie(response, "__Host-session"));
+    assertThat(renewed.equals(old)).isFalse();
+    assertThat(withHeader("GET", "/bff/user", old).statusCode()).isEqualTo(401);
+    assertThat(withHeader("GET", "/bff/user", renewed).statusCode()).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-027: Ein bereits benutzter state ergibt 400 ohne Session")
-  void benutzterState() throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    assertThat(rueckkehr(ziel, beginn.cookie(), null).statusCode()).isEqualTo(303);
+  @DisplayName("REQ-029: No response of login, callback and user contains a token")
+  void noTokens() throws Exception {
+    var start = begin();
+    var response = returnTrip(IDP.logIn(start.target()), start.cookie(), null);
+    remember(withHeader("GET", "/bff/user", value(cookie(response, "__Host-session"))));
 
-    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 400);
-    assertThat(IDP.codeEinloesungen()).isEqualTo(1);
+    var everything = String.join("\n", sent);
+    assertThat(IDP.secretValues()).hasSizeGreaterThan(3);
+    assertThat(IDP.secretValues().stream().noneMatch(everything::contains)).isTrue();
+  }
+
+  // --- Invalid callback (REQ-027) -----------------------------------------------------------------------------------
+
+  @Test
+  @DisplayName("REQ-027: A missing or wrong state and a foreign cookie yield 400 and do not use up the login")
+  void wrongState() throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    var old = logIn();
+
+    var code = parameter(target).get("code");
+    aborted(returnTrip(URI.create(REDIRECT_URI + "?code=" + code), start.cookie(), old), 400);
+    aborted(returnTrip(withParameter(target, "state", "wrong"), start.cookie(), old), 400);
+    aborted(returnTrip(target, null, old), 400);
+    aborted(returnTrip(target, randomness(), old), 400);
+    aborted(returnTrip(URI.create(REDIRECT_URI), start.cookie(), old), 400);
+    assertThat(IDP.codeRedemptions()).isZero();
+    // A foreign callback logs nobody out.
+    assertThat(withHeader("GET", "/bff/user", old).statusCode()).isEqualTo(200);
+
+    assertThat(returnTrip(target, start.cookie(), null).statusCode()).isEqualTo(303);
   }
 
   @Test
-  @DisplayName("REQ-027: Ein abgelaufener Login ergibt 400")
-  void abgelaufen() throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    uhr.vor(Duration.ofMinutes(10));
+  @DisplayName("REQ-027: An already used state yields 400 without a session")
+  void usedState() throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    assertThat(returnTrip(target, start.cookie(), null).statusCode()).isEqualTo(303);
 
-    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 400);
-    assertThat(IDP.codeEinloesungen()).isZero();
+    aborted(returnTrip(target, start.cookie(), null), 400);
+    assertThat(IDP.codeRedemptions()).isEqualTo(1);
   }
 
   @Test
-  @DisplayName("REQ-027: Ein zweiter Login im selben Browser ersetzt das Cookie, der erste Callback ergibt 400")
-  void zweiterTab() throws Exception {
-    var erster = beginne();
-    var zweiter = beginne();
+  @DisplayName("REQ-027: An expired login yields 400")
+  void expired() throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    clock.ahead(Duration.ofMinutes(10));
 
-    abgebrochen(rueckkehr(IDP.anmelden(erster.ziel()), zweiter.cookie(), null), 400);
-    assertThat(rueckkehr(IDP.anmelden(zweiter.ziel()), zweiter.cookie(), null).statusCode()).isEqualTo(303);
+    aborted(returnTrip(target, start.cookie(), null), 400);
+    assertThat(IDP.codeRedemptions()).isZero();
   }
 
   @Test
-  @DisplayName("REQ-027: Eine Fehlerantwort des Identity Servers ergibt 400, auch mit fremdem state")
-  void fehlerantwort() throws Exception {
-    IDP.stoere(Endpunkt.AUTORISIERUNG, Stoerung.ablehnung("access_denied"));
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    assertThat(parameter(ziel)).containsEntry("error", "access_denied");
+  @DisplayName("REQ-027: A second login in the same browser replaces the cookie, the first callback yields 400")
+  void secondTab() throws Exception {
+    var firstOne = begin();
+    var secondOne = begin();
 
-    abgebrochen(rueckkehr(mitParameter(ziel, "state", "fremd"), beginn.cookie(), null), 400);
-    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 400);
-    assertThat(IDP.aufrufe(Endpunkt.TOKEN)).isZero();
+    aborted(returnTrip(IDP.logIn(firstOne.target()), secondOne.cookie(), null), 400);
+    assertThat(returnTrip(IDP.logIn(secondOne.target()), secondOne.cookie(), null).statusCode()).isEqualTo(303);
+  }
+
+  @Test
+  @DisplayName("REQ-027: An error response of the identity server yields 400, also with a foreign state")
+  void errorResponse() throws Exception {
+    IDP.disrupt(Endpoint.AUTHORIZATION, Disruption.rejection("access_denied"));
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    assertThat(parameter(target)).containsEntry("error", "access_denied");
+
+    aborted(returnTrip(withParameter(target, "state", "foreign"), start.cookie(), null), 400);
+    aborted(returnTrip(target, start.cookie(), null), 400);
+    assertThat(IDP.calls(Endpoint.TOKEN)).isZero();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"nonce", "code_challenge"})
-  @DisplayName("REQ-027: Passt die Nonce oder der PKCE-Verifier nicht zum Login, entsteht keine Session")
-  void gebunden(String name) throws Exception {
-    var beginn = beginne();
-    var verfaelscht = mitParameter(beginn.ziel(), name, zufall());
+  @DisplayName("REQ-027: If the nonce or the PKCE verifier does not match the login, no session is created")
+  void bound(String name) throws Exception {
+    var start = begin();
+    var tampered = withParameter(start.target(), name, randomness());
 
-    abgebrochen(rueckkehr(IDP.anmelden(verfaelscht), beginn.cookie(), null), 400);
-    assertThat(IDP.codeEinloesungen()).isEqualTo(1);
+    aborted(returnTrip(IDP.logIn(tampered), start.cookie(), null), 400);
+    assertThat(IDP.codeRedemptions()).isEqualTo(1);
   }
 
   @Test
-  @DisplayName("REQ-027: Ein abgelehnter code ergibt 400 und die Antwort nennt ihn nicht")
-  void abgelehnterCode() throws Exception {
-    var beginn = beginne();
-    var falsch = zufall();
+  @DisplayName("REQ-027: A rejected code yields 400 and the response does not name it")
+  void rejectedCode() throws Exception {
+    var start = begin();
+    var wrong = randomness();
 
-    var antwort = rueckkehr(mitParameter(IDP.anmelden(beginn.ziel()), "code", falsch), beginn.cookie(), null);
+    var response = returnTrip(withParameter(IDP.logIn(start.target()), "code", wrong), start.cookie(), null);
 
-    abgebrochen(antwort, 400);
-    assertThat(antwort.body().contains(falsch)).isFalse();
+    aborted(response, 400);
+    assertThat(response.body().contains(wrong)).isFalse();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"code", "state", "error"})
-  @DisplayName("REQ-027: Mehrfache Parameter am Callback ergeben 400, ohne den Code einzulösen")
-  void mehrfach(String name) throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    var wert = name.equals("error") ? "a&error=b" : parameter(ziel).get(name);
+  @DisplayName("REQ-027: Repeated parameters at the callback yield 400 without redeeming the code")
+  void repeatedly(String name) throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    var value = name.equals("error") ? "a&error=b" : parameter(target).get(name);
 
-    abgebrochen(rueckkehr(URI.create(ziel + "&" + name + "=" + wert), beginn.cookie(), null), 400);
-    assertThat(IDP.codeEinloesungen()).isZero();
+    aborted(returnTrip(URI.create(target + "&" + name + "=" + value), start.cookie(), null), 400);
+    assertThat(IDP.codeRedemptions()).isZero();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"POST", "PUT", "DELETE"})
-  @DisplayName("REQ-027: Am Callback zählt nur GET, alles andere ergibt 400")
-  void andereMethode(String methode) throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
+  @DisplayName("REQ-027: At the callback only GET counts, everything else yields 400")
+  void otherMethod(String methode) throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
 
-    var antwort = sende(methode, ziel.getRawPath() + "?" + ziel.getRawQuery(), null, "Cookie",
-        "__Host-login=" + beginn.cookie());
+    var response = send(methode, target.getRawPath() + "?" + target.getRawQuery(), null, "Cookie",
+        "__Host-login=" + start.cookie());
 
-    abgebrochen(antwort, 400);
-    assertThat(IDP.codeEinloesungen()).isZero();
+    aborted(response, 400);
+    assertThat(IDP.codeRedemptions()).isZero();
   }
 
-  // --- Identity Server nicht erreichbar (Naht für T-031) ------------------------------------------------------------
+  // --- Identity server unreachable (seam for T-031) -----------------------------------------------------------------
 
   @Test
   @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
-  @DisplayName("REQ-025: Das Laden der Angaben geschieht erst beim Login, ein Fehlschlag wird nicht zwischengespeichert")
-  void angabenErstBeimLogin() throws Exception {
-    assertThat(IDP.aufrufe(Endpunkt.DISCOVERY)).isZero();
-    IDP.stoere(Endpunkt.DISCOVERY, Stoerung.serverfehler(500));
-    var antwort = sende("GET", "/bff/login", null);
-    abgebrochen(antwort, 503);
-    assertThat(antwort.headers().allValues("Set-Cookie")).isEmpty();
-    IDP.entstoere(Endpunkt.DISCOVERY);
-    IDP.stoppe();
-    abgebrochen(sende("GET", "/bff/login", null), 503);
-    IDP.starteWieder();
+  @DisplayName("REQ-025: The metadata is only loaded at login, a failure is not cached")
+  void metadataOnlyAtLogin() throws Exception {
+    assertThat(IDP.calls(Endpoint.DISCOVERY)).isZero();
+    IDP.disrupt(Endpoint.DISCOVERY, Disruption.serverError(500));
+    var response = send("GET", "/bff/login", null);
+    aborted(response, 503);
+    assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+    IDP.clearDisruption(Endpoint.DISCOVERY);
+    IDP.stop();
+    aborted(send("GET", "/bff/login", null), 503);
+    IDP.restart();
 
-    beginne();
-    beginne();
-    assertThat(IDP.aufrufe(Endpunkt.DISCOVERY)).isEqualTo(2);
+    begin();
+    begin();
+    assertThat(IDP.calls(Endpoint.DISCOVERY)).isEqualTo(2);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"TOKEN", "SCHLUESSEL"})
+  @ValueSource(strings = {"TOKEN", "KEY"})
   @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
-  @DisplayName("REQ-027: Bricht die Verbindung beim Callback ab, folgt 503 ohne Session")
-  void abbruch(String endpunkt) throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    IDP.stoere(Endpunkt.valueOf(endpunkt), Stoerung.verbindungsabbruch());
+  @DisplayName("REQ-027: If the connection breaks at the callback, 503 follows without a session")
+  void abort(String endpoint) throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    IDP.disrupt(Endpoint.valueOf(endpoint), Disruption.connectionAbort());
 
-    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 503);
+    aborted(returnTrip(target, start.cookie(), null), 503);
   }
 
-  // --- Störungen (REQ-027, REQ-041) ---------------------------------------------------------------------------------
+  // --- Disruptions (REQ-027, REQ-041) -------------------------------------------------------------------------------
 
-  private static Stoerung stoerung(String art) {
-    return switch (art) {
-      case "500" -> Stoerung.serverfehler(500);
-      case "503" -> Stoerung.serverfehler(503);
-      case "abbruch" -> Stoerung.abbruchNachKopf();
-      default -> Stoerung.troepfeln();
+  private static Disruption disruption(String kind) {
+    return switch (kind) {
+      case "500" -> Disruption.serverError(500);
+      case "503" -> Disruption.serverError(503);
+      case "abort" -> Disruption.abortAfterHeaders();
+      default -> Disruption.trickle();
     };
   }
 
   @ParameterizedTest
-  @CsvSource({"TOKEN,500", "TOKEN,503", "TOKEN,abbruch", "TOKEN,troepfeln", "SCHLUESSEL,500", "SCHLUESSEL,abbruch"})
+  @CsvSource({"TOKEN,500", "TOKEN,503", "TOKEN,abort", "TOKEN,trickle", "KEY,500", "KEY,abort"})
   @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
-  @DisplayName("REQ-041: 5xx, Abbruch oder Hängen mitten in der Antwort ergeben beim Callback 503 ohne Session")
-  void halbeAntwort(String endpunkt, String art) throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    IDP.stoere(Endpunkt.valueOf(endpunkt), stoerung(art));
-    var start = System.nanoTime();
+  @DisplayName("REQ-041: 5xx, abort or hanging in the middle of the response yield 503 without a session at the callback")
+  void halfResponse(String endpoint, String kind) throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    IDP.disrupt(Endpoint.valueOf(endpoint), disruption(kind));
+    var startNanos = System.nanoTime();
 
-    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 503);
-    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
+    aborted(returnTrip(target, start.cookie(), null), 503);
+    assertThat(Duration.ofNanos(System.nanoTime() - startNanos)).isLessThan(Duration.ofSeconds(6));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"TOKEN", "SCHLUESSEL"})
+  @ValueSource(strings = {"TOKEN", "KEY"})
   @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
-  @DisplayName("REQ-027: Weiterleitungen des Identity Servers wird nicht gefolgt, es entsteht keine Session")
-  void keineWeiterleitung(String endpunkt) throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    IDP.stoere(Endpunkt.valueOf(endpunkt), Stoerung.weiterleitung(IDP.abmeldeAdresse()));
+  @DisplayName("REQ-027: Redirects of the identity server are not followed, no session is created")
+  void noRedirect(String endpoint) throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    IDP.disrupt(Endpoint.valueOf(endpoint), Disruption.forwarding(IDP.logoutAddress()));
 
-    var antwort = rueckkehr(ziel, beginn.cookie(), null);
+    var response = returnTrip(target, start.cookie(), null);
 
-    assertThat(antwort.statusCode()).isIn(400, 503);
-    assertThat(antwort.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("__Host-session"));
-    assertThat(IDP.aufrufe(Endpunkt.ABMELDUNG)).isZero();
+    assertThat(response.statusCode()).isIn(400, 503);
+    assertThat(response.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("__Host-session"));
+    assertThat(IDP.calls(Endpoint.LOGOUT)).isZero();
   }
 
   @Test
-  @DisplayName("REQ-027: Ein ID Token eines anderen Ausstellers ergibt 400 ohne Session")
-  void fremderAussteller() throws Exception {
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    IDP.setzeAusstellerImIdToken("https://fremd.example.org/realms/devcafe");
+  @DisplayName("REQ-027: An ID token of another issuer yields 400 without a session")
+  void foreignIssuer() throws Exception {
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    IDP.setIssuerInIdToken("https://foreign.example.org/realms/devcafe");
 
-    abgebrochen(rueckkehr(ziel, beginn.cookie(), null), 400);
-    assertThat(IDP.codeEinloesungen()).isEqualTo(1);
+    aborted(returnTrip(target, start.cookie(), null), 400);
+    assertThat(IDP.codeRedemptions()).isEqualTo(1);
   }
 
   @ParameterizedTest
-  @CsvSource({"client_secret_post,FORMULAR", "'client_secret_post client_secret_basic',BASIC", "-,BASIC"})
+  @CsvSource({"client_secret_post,FORM", "'client_secret_post client_secret_basic',BASIC", "-,BASIC"})
   @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
-  @DisplayName("REQ-026: Der Client weist sich so aus, wie der Server es anbietet, bevorzugt mit Basic")
-  void nachweisverfahren(String angebot, Aufruf.ClientNachweis erwartet) throws Exception {
-    IDP.setzeNachweisverfahren(angebot.equals("-") ? null : List.of(angebot.split(" ")));
-    var beginn = beginne();
+  @DisplayName("REQ-026: The client authenticates the way the server offers, preferably with Basic")
+  void proofMethod(String offered, Call.ClientProof expected) throws Exception {
+    IDP.setProofMethod(offered.equals("-") ? null : List.of(offered.split(" ")));
+    var start = begin();
 
-    var antwort = rueckkehr(IDP.anmelden(beginn.ziel()), beginn.cookie(), null);
+    var response = returnTrip(IDP.logIn(start.target()), start.cookie(), null);
 
-    assertThat(antwort.statusCode()).isEqualTo(303);
-    assertThat(IDP.protokoll()).filteredOn(a -> a.endpunkt() == Endpunkt.TOKEN).extracting(Aufruf::nachweis)
-        .containsExactly(erwartet);
+    assertThat(response.statusCode()).isEqualTo(303);
+    assertThat(IDP.log()).filteredOn(a -> a.endpoint() == Endpoint.TOKEN).extracting(Call::proof)
+        .containsExactly(expected);
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"none", "private_key_jwt", "client_secret_jwt"})
   @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
-  @DisplayName("REQ-026: Bietet der Server weder Basic noch Post an, beginnt kein Login")
-  void unbekanntesVerfahren(String angebot) throws Exception {
-    IDP.setzeNachweisverfahren(List.of(angebot));
+  @DisplayName("REQ-026: If the server offers neither Basic nor Post, no login starts")
+  void unknownMethod(String offered) throws Exception {
+    IDP.setProofMethod(List.of(offered));
 
-    var antwort = sende("GET", "/bff/login", null);
+    var response = send("GET", "/bff/login", null);
 
-    abgebrochen(antwort, 503);
-    assertThat(antwort.headers().allValues("Set-Cookie")).isEmpty();
+    aborted(response, 503);
+    assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
   }
 
-  // --- Gestörte Ablage (REQ-026) ------------------------------------------------------------------------------------
+  // --- Disrupted store (REQ-026) ------------------------------------------------------------------------------------
 
   @ParameterizedTest
-  @ValueSource(strings = {"anlegen", "loeschen"})
-  @DisplayName("REQ-026: Scheitert die Ablage beim Callback, folgt 503, ein Log-Eintrag und keine neue Session")
-  void gestoerteAblage(String schritt, CapturedOutput log) throws Exception {
-    var alt = anmelden();
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    var neue = new CopyOnWriteArrayList<String>();
-    doAnswer(aufruf -> {
-      neue.add(aufruf.getArgument(0));
-      aufruf.callRealMethod();
-      if (schritt.equals("anlegen")) {
-        // Der Eintrag ist schon gespeichert, und die Meldung nennt die Kennung.
-        throw new IllegalStateException("Fehler bei " + aufruf.getArgument(0));
+  @ValueSource(strings = {"create", "delete"})
+  @DisplayName("REQ-026: If the store fails at the callback, 503, one log entry and no new session follow")
+  void disruptedStore(String step, CapturedOutput log) throws Exception {
+    var old = logIn();
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    var newOne = new CopyOnWriteArrayList<String>();
+    doAnswer(call -> {
+      newOne.add(call.getArgument(0));
+      call.callRealMethod();
+      if (step.equals("create")) {
+        // The entry is already stored, and the message names the id.
+        throw new IllegalStateException("Error while " + call.getArgument(0));
       }
       return null;
-    }).when(gestoerteAblage).anlegen(anyString(), any());
-    if (schritt.equals("loeschen")) {
-      doThrow(new IllegalStateException("Fehler bei " + alt)).when(gestoerteAblage).loeschen(alt);
+    }).when(disruptedStore).create(anyString(), any());
+    if (step.equals("delete")) {
+      doThrow(new IllegalStateException("Error while " + old)).when(disruptedStore).delete(old);
     }
-    var vorher = log.getAll().length();
+    var before = log.getAll().length();
 
-    abgebrochen(rueckkehr(ziel, beginn.cookie(), alt), 503);
+    aborted(returnTrip(target, start.cookie(), old), 503);
 
-    assertThat(neue).hasSize(1);
-    assertThat(ablage.lesen(neue.get(0)).isEmpty()).isTrue();
-    var eintraege = log.getAll().substring(vorher);
-    assertThat(eintraege.lines().filter(z -> z.contains(" WARN ") || z.contains(" ERROR ")).count()).isEqualTo(1);
-    assertThat(eintraege.contains(neue.get(0)) || eintraege.contains(alt)).isFalse();
+    assertThat(newOne).hasSize(1);
+    assertThat(store.read(newOne.get(0)).isEmpty()).isTrue();
+    var entries = log.getAll().substring(before);
+    assertThat(entries.lines().filter(z -> z.contains(" WARN ") || z.contains(" ERROR ")).count()).isEqualTo(1);
+    assertThat(entries.contains(newOne.get(0)) || entries.contains(old)).isFalse();
   }
 
-  // --- Protokoll (NFR-016) ------------------------------------------------------------------------------------------
+  // --- Log (NFR-016) ------------------------------------------------------------------------------------------------
 
   @Test
-  @DisplayName("NFR-016: Jeder fehlgeschlagene Login erzeugt genau einen Log-Eintrag, kein Log enthält geheime Werte")
-  void protokoll(CapturedOutput log) throws Exception {
-    var geheim = new ArrayList<String>();
-    var beginn = beginne();
-    var ziel = IDP.anmelden(beginn.ziel());
-    var antwort = rueckkehr(ziel, beginn.cookie(), null);
-    var sitzung = wert(cookie(antwort, "__Host-session"));
-    geheim.addAll(List.of(beginn.cookie(), beginn.parameter().get("state"), beginn.parameter().get("nonce"), sitzung));
-    var vorher = log.getAll().length();
+  @DisplayName("NFR-016: Every failed login produces exactly one log entry, no log contains secret values")
+  void log(CapturedOutput log) throws Exception {
+    var secretValue = new ArrayList<String>();
+    var start = begin();
+    var target = IDP.logIn(start.target());
+    var response = returnTrip(target, start.cookie(), null);
+    var session = value(cookie(response, "__Host-session"));
+    secretValue.addAll(List.of(start.cookie(), start.parameter().get("state"), start.parameter().get("nonce"), session));
+    var before = log.getAll().length();
 
-    var zweiter = beginne();
-    var abgelehnt = zufall();
-    geheim.addAll(List.of(zweiter.cookie(), abgelehnt, zweiter.parameter().get("state")));
-    var zweitesZiel = IDP.anmelden(zweiter.ziel());
-    rueckkehr(mitParameter(zweitesZiel, "state", abgelehnt), zweiter.cookie(), sitzung);
-    rueckkehr(mitParameter(zweitesZiel, "code", abgelehnt), zweiter.cookie(), sitzung);
-    rueckkehr(URI.create(RUECKADRESSE + "?error=" + abgelehnt + "&state=" + abgelehnt), zweiter.cookie(), sitzung);
-    rueckkehr(URI.create(RUECKADRESSE + "?code=a&code=" + abgelehnt), zweiter.cookie(), sitzung);
+    var secondOne = begin();
+    var rejected = randomness();
+    secretValue.addAll(List.of(secondOne.cookie(), rejected, secondOne.parameter().get("state")));
+    var secondTarget = IDP.logIn(secondOne.target());
+    returnTrip(withParameter(secondTarget, "state", rejected), secondOne.cookie(), session);
+    returnTrip(withParameter(secondTarget, "code", rejected), secondOne.cookie(), session);
+    returnTrip(URI.create(REDIRECT_URI + "?error=" + rejected + "&state=" + rejected), secondOne.cookie(), session);
+    returnTrip(URI.create(REDIRECT_URI + "?code=a&code=" + rejected), secondOne.cookie(), session);
 
-    var neu = log.getAll().substring(vorher);
-    assertThat(neu.lines().filter(z -> z.contains("Login fehlgeschlagen")).count()).isEqualTo(4);
-    assertThat(neu.lines().filter(z -> z.contains(" WARN ") || z.contains(" ERROR ")).count()).isEqualTo(4);
-    geheim.addAll(IDP.geheimeWerte());
-    var alles = log.getAll();
-    assertThat(geheim.stream().noneMatch(alles::contains)).isTrue();
-    assertThat(alles.lines().filter(z -> z.contains("code_verifier")).collect(Collectors.toList()).isEmpty()).isTrue();
+    var renewed = log.getAll().substring(before);
+    assertThat(renewed.lines().filter(z -> z.contains("Login failed")).count()).isEqualTo(4);
+    assertThat(renewed.lines().filter(z -> z.contains(" WARN ") || z.contains(" ERROR ")).count()).isEqualTo(4);
+    secretValue.addAll(IDP.secretValues());
+    var everything = log.getAll();
+    assertThat(secretValue.stream().noneMatch(everything::contains)).isTrue();
+    assertThat(everything.lines().filter(z -> z.contains("code_verifier")).collect(Collectors.toList()).isEmpty()).isTrue();
   }
 }

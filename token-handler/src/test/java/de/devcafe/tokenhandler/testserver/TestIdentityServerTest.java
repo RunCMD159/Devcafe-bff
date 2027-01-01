@@ -46,585 +46,585 @@ import org.springframework.boot.ssl.jks.JksSslStoreDetails;
 import org.springframework.security.oauth2.client.registration.ClientRegistrations;
 
 /**
- * Prüft das Testhilfsmittel selbst. Die Zusicherungen vergleichen nie ganze Antworten mit Tokens, damit bei einem Fehler
- * keine Werte in der Testausgabe landen.
+ * Checks the test tool itself. The assertions never compare whole responses with tokens, so that no values end up in
+ * the test output on failure.
  */
 class TestIdentityServerTest {
 
-  private static final String RUECKADRESSE = "https://app.example.com/bff/callback";
-  /** Kurz genug, damit Hänge-Tests schnell sind, lang genug für den ersten TLS-Aufbau auf einem belasteten Rechner. */
-  private static final Duration KURZ = Duration.ofMillis(500);
-  private static final Duration GEDULD = Duration.ofSeconds(10);
+  private static final String REDIRECT_URI = "https://app.example.com/bff/callback";
+  /** Short enough for hanging tests to be fast, long enough for the first TLS setup on a loaded machine. */
+  private static final Duration SHORT = Duration.ofMillis(500);
+  private static final Duration PATIENCE = Duration.ofSeconds(10);
 
-  private static final VerstellbareUhr UHR = new VerstellbareUhr();
+  private static final AdjustableClock CLOCK = new AdjustableClock();
   private static TestIdentityServer server;
   private static HttpClient client;
 
   @BeforeAll
-  static void starte() {
-    server = TestIdentityServer.starte(UHR);
-    client = server.vertrauen().neuerHttpClient();
+  static void start() {
+    server = TestIdentityServer.start(CLOCK);
+    client = server.trust().newClient();
   }
 
   @AfterAll
-  static void beende() {
+  static void end() {
     client.close();
     server.close();
   }
 
   @BeforeEach
-  void zuruecksetzen() {
-    server.zuruecksetzen();
-    UHR.stelleZurueck();
+  void reset() {
+    server.reset();
+    CLOCK.rewind();
   }
 
   @Test
-  @DisplayName("REQ-027: Login mit PKCE liefert signiertes ID Token mit Nonce und Access Token für order-api")
-  void anmeldungMitPkce() throws Exception {
-    var anmeldung = new Anmeldung();
-    var rueckleitung = server.anmelden(anmeldung.adresse());
-    var parameter = parameter(rueckleitung);
-    assertThat(rueckleitung.getHost() + rueckleitung.getPath()).isEqualTo("app.example.com/bff/callback");
-    assertThat(anmeldung.state.equals(parameter.get("state"))).isTrue();
+  @DisplayName("REQ-027: Login with PKCE delivers a signed ID token with nonce and an access token for order-api")
+  void loginWithPkce() throws Exception {
+    var authentication = new LoginSetup();
+    var redirectBack = server.logIn(authentication.address());
+    var parameter = parameter(redirectBack);
+    assertThat(redirectBack.getHost() + redirectBack.getPath()).isEqualTo("app.example.com/bff/callback");
+    assertThat(authentication.state.equals(parameter.get("state"))).isTrue();
 
-    var antwort = loeseEin(parameter.get("code"), anmeldung.verifier);
+    var response = redeem(parameter.get("code"), authentication.verifier);
 
-    assertThat(antwort.status).isEqualTo(200);
-    var schluessel = (RSAKey) JWKSet.parse(hole(server.jwksAdresse()).body()).getKeys().getFirst();
-    assertThat(schluessel.isPrivate()).isFalse();
-    var id = SignedJWT.parse(antwort.text("id_token"));
-    var access = SignedJWT.parse(antwort.text("access_token"));
-    assertThat(id.verify(new RSASSAVerifier(schluessel))).isTrue();
-    assertThat(access.verify(new RSASSAVerifier(schluessel))).isTrue();
+    assertThat(response.status).isEqualTo(200);
+    var key = (RSAKey) JWKSet.parse(fetch(server.jwksAddress()).body()).getKeys().getFirst();
+    assertThat(key.isPrivate()).isFalse();
+    var id = SignedJWT.parse(response.text("id_token"));
+    var access = SignedJWT.parse(response.text("access_token"));
+    assertThat(id.verify(new RSASSAVerifier(key))).isTrue();
+    assertThat(access.verify(new RSASSAVerifier(key))).isTrue();
     assertThat(id.getHeader().getAlgorithm().getName()).isEqualTo("RS256");
-    var ansprueche = id.getJWTClaimsSet();
-    assertThat(ansprueche.getIssuer()).isEqualTo(server.issuer());
-    assertThat(ansprueche.getAudience()).containsExactly(server.clientId());
-    assertThat(ansprueche.getSubject()).isEqualTo("anna");
-    assertThat(ansprueche.getStringClaim("name")).isEqualTo("Anna Beispiel");
-    assertThat(ansprueche.getStringClaim("nonce")).isEqualTo(anmeldung.nonce);
+    var claims = id.getJWTClaimsSet();
+    assertThat(claims.getIssuer()).isEqualTo(server.issuer());
+    assertThat(claims.getAudience()).containsExactly(server.clientId());
+    assertThat(claims.getSubject()).isEqualTo("anna");
+    assertThat(claims.getStringClaim("name")).isEqualTo("Anna Beispiel");
+    assertThat(claims.getStringClaim("nonce")).isEqualTo(authentication.nonce);
     assertThat(access.getJWTClaimsSet().getAudience()).containsExactly("order-api");
-    assertThat(server.codeEinloesungen()).isEqualTo(1);
-    assertThat(server.protokoll()).filteredOn(a -> a.endpunkt() == Endpunkt.TOKEN).singleElement().satisfies(aufruf -> {
-      assertThat(aufruf.nachweis()).isEqualTo(Aufruf.ClientNachweis.BASIC);
-      assertThat(aufruf.status()).isEqualTo(200);
+    assertThat(server.codeRedemptions()).isEqualTo(1);
+    assertThat(server.log()).filteredOn(a -> a.endpoint() == Endpoint.TOKEN).singleElement().satisfies(call -> {
+      assertThat(call.proof()).isEqualTo(Call.ClientProof.BASIC);
+      assertThat(call.status()).isEqualTo(200);
     });
   }
 
   @Test
-  @DisplayName("REQ-027: Client-Nachweis im Formular wird ebenfalls angenommen")
-  void clientNachweisImFormular() throws Exception {
-    var anmeldung = new Anmeldung();
-    var formular = codeFormular(code(anmeldung), anmeldung.verifier);
-    formular.put("client_id", server.clientId());
-    formular.put("client_secret", server.clientGeheimnis());
+  @DisplayName("REQ-027: Client authentication in the form is accepted as well")
+  void clientProofInForm() throws Exception {
+    var authentication = new LoginSetup();
+    var form = codeForm(code(authentication), authentication.verifier);
+    form.put("client_id", server.clientId());
+    form.put("client_secret", server.clientSecretValue());
 
-    assertThat(sende(server.tokenAdresse(), formular, null, GEDULD).status).isEqualTo(200);
-    assertThat(server.protokoll()).last().extracting(Aufruf::nachweis).isEqualTo(Aufruf.ClientNachweis.FORMULAR);
+    assertThat(send(server.tokenAddress(), form, null, PATIENCE).status).isEqualTo(200);
+    assertThat(server.log()).last().extracting(Call::proof).isEqualTo(Call.ClientProof.FORM);
   }
 
   @Test
-  @DisplayName("REQ-027: falscher PKCE-Verifier wird abgelehnt und verbraucht den Code")
-  void falscherVerifier() throws Exception {
-    var anmeldung = new Anmeldung();
-    var code = code(anmeldung);
+  @DisplayName("REQ-027: a wrong PKCE verifier is rejected and uses up the code")
+  void wrongVerifier() throws Exception {
+    var authentication = new LoginSetup();
+    var code = code(authentication);
 
-    var antwort = loeseEin(code, zufall());
+    var response = redeem(code, randomness());
 
-    assertThat(antwort.status).isEqualTo(400);
-    assertThat(antwort.text("error")).isEqualTo("invalid_grant");
-    assertThat(loeseEin(code, anmeldung.verifier).status).isEqualTo(400);
+    assertThat(response.status).isEqualTo(400);
+    assertThat(response.text("error")).isEqualTo("invalid_grant");
+    assertThat(redeem(code, authentication.verifier).status).isEqualTo(400);
   }
 
   @Test
-  @DisplayName("REQ-027: falsches Client-Secret wird mit 401 abgelehnt")
-  void falschesClientSecret() throws Exception {
-    var anmeldung = new Anmeldung();
-    var code = code(anmeldung);
+  @DisplayName("REQ-027: a wrong client secret is rejected with 401")
+  void wrongClientSecret() throws Exception {
+    var authentication = new LoginSetup();
+    var code = code(authentication);
 
-    var antwort = sende(server.tokenAdresse(), codeFormular(code, anmeldung.verifier), basic(zufall()), GEDULD);
+    var response = send(server.tokenAddress(), codeForm(code, authentication.verifier), basic(randomness()), PATIENCE);
 
-    assertThat(antwort.status).isEqualTo(401);
-    assertThat(antwort.text("error")).isEqualTo("invalid_client");
-    var ohne = sende(server.tokenAdresse(), codeFormular(code, anmeldung.verifier), null, GEDULD);
-    assertThat(ohne.status).isEqualTo(401);
+    assertThat(response.status).isEqualTo(401);
+    assertThat(response.text("error")).isEqualTo("invalid_client");
+    var without = send(server.tokenAddress(), codeForm(code, authentication.verifier), null, PATIENCE);
+    assertThat(without.status).isEqualTo(401);
   }
 
   @Test
-  @DisplayName("REQ-027: falsche Rückgabeadresse, fehlendes PKCE und fehlende Nonce werden bei der Autorisierung abgelehnt")
-  void falscheAutorisierungsanfrage() throws Exception {
-    var fremd = new Anmeldung().mit("redirect_uri", RUECKADRESSE + "/anders");
-    var antwort = hole(fremd.adresse());
-    assertThat(antwort.statusCode()).isEqualTo(400);
-    assertThat(antwort.headers().firstValue("Location")).isEmpty();
+  @DisplayName("REQ-027: a wrong redirect address, missing PKCE and a missing nonce are rejected at authorization")
+  void wrongAuthorizationRequest() throws Exception {
+    var foreign = new LoginSetup().with("redirect_uri", REDIRECT_URI + "/anders");
+    var response = fetch(foreign.address());
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.headers().firstValue("Location")).isEmpty();
 
-    var ohnePkce = new Anmeldung().mit("code_challenge_method", "plain");
-    var abgelehnt = parameter(server.anmelden(ohnePkce.adresse()));
-    assertThat(abgelehnt.get("error")).isEqualTo("invalid_request");
-    assertThat(ohnePkce.state.equals(abgelehnt.get("state"))).isTrue();
-    assertThat(abgelehnt.containsKey("code")).isFalse();
-    var ohneNonce = parameter(server.anmelden(new Anmeldung().mit("nonce", "").adresse()));
-    assertThat(ohneNonce.get("error")).isEqualTo("invalid_request");
-    var ohneOpenid = parameter(server.anmelden(new Anmeldung().mit("scope", "profile").adresse()));
-    assertThat(ohneOpenid.get("error")).isEqualTo("invalid_scope");
+    var withoutPkce = new LoginSetup().with("code_challenge_method", "plain");
+    var rejected = parameter(server.logIn(withoutPkce.address()));
+    assertThat(rejected.get("error")).isEqualTo("invalid_request");
+    assertThat(withoutPkce.state.equals(rejected.get("state"))).isTrue();
+    assertThat(rejected.containsKey("code")).isFalse();
+    var withoutNonce = parameter(server.logIn(new LoginSetup().with("nonce", "").address()));
+    assertThat(withoutNonce.get("error")).isEqualTo("invalid_request");
+    var withoutOpenid = parameter(server.logIn(new LoginSetup().with("scope", "profile").address()));
+    assertThat(withoutOpenid.get("error")).isEqualTo("invalid_scope");
 
-    var falschEingeloest = new Anmeldung();
-    var formular = codeFormular(code(falschEingeloest), falschEingeloest.verifier);
-    formular.put("redirect_uri", RUECKADRESSE + "/anders");
-    assertThat(sende(server.tokenAdresse(), formular, basic(), GEDULD).status).isEqualTo(400);
+    var redeemedWrongly = new LoginSetup();
+    var form = codeForm(code(redeemedWrongly), redeemedWrongly.verifier);
+    form.put("redirect_uri", REDIRECT_URI + "/anders");
+    assertThat(send(server.tokenAddress(), form, basic(), PATIENCE).status).isEqualTo(400);
   }
 
   @Test
-  @DisplayName("REQ-027: ein benutzter Code wird abgelehnt und beendet die daraus entstandene Anmeldung")
-  void benutzterCode() throws Exception {
-    var anmeldung = new Anmeldung();
-    var code = code(anmeldung);
-    var erste = loeseEin(code, anmeldung.verifier);
+  @DisplayName("REQ-027: a used code is rejected and ends the login that originated from it")
+  void usedCode() throws Exception {
+    var authentication = new LoginSetup();
+    var code = code(authentication);
+    var first = redeem(code, authentication.verifier);
 
-    var zweite = loeseEin(code, anmeldung.verifier);
+    var second = redeem(code, authentication.verifier);
 
-    assertThat(zweite.status).isEqualTo(400);
-    assertThat(erneuere(erste.text("refresh_token")).status).isEqualTo(400);
+    assertThat(second.status).isEqualTo(400);
+    assertThat(refresh(first.text("refresh_token")).status).isEqualTo(400);
   }
 
   @Test
-  @DisplayName("REQ-027: ein abgelaufener Code wird abgelehnt")
-  void abgelaufenerCode() throws Exception {
-    var anmeldung = new Anmeldung();
-    var code = code(anmeldung);
-    UHR.stelleVor(Duration.ofMinutes(2));
+  @DisplayName("REQ-027: an expired code is rejected")
+  void expiredCode() throws Exception {
+    var authentication = new LoginSetup();
+    var code = code(authentication);
+    CLOCK.advance(Duration.ofMinutes(2));
 
-    assertThat(loeseEin(code, anmeldung.verifier).status).isEqualTo(400);
+    assertThat(redeem(code, authentication.verifier).status).isEqualTo(400);
   }
 
   @Test
-  @DisplayName("REQ-027: Fehlerantwort des Identity Servers bei der Autorisierung ist einstellbar")
-  void fehlerantwortBeiAutorisierung() {
-    server.stoere(Endpunkt.AUTORISIERUNG, Stoerung.ablehnung("access_denied"));
-    var anmeldung = new Anmeldung();
+  @DisplayName("REQ-027: the error response of the identity server at authorization is configurable")
+  void errorResponseOnAuthorization() {
+    server.disrupt(Endpoint.AUTHORIZATION, Disruption.rejection("access_denied"));
+    var authentication = new LoginSetup();
 
-    var antwort = parameter(server.anmelden(anmeldung.adresse()));
+    var response = parameter(server.logIn(authentication.address()));
 
-    assertThat(antwort.get("error")).isEqualTo("access_denied");
-    assertThat(anmeldung.state.equals(antwort.get("state"))).isTrue();
-    assertThat(antwort.containsKey("code")).isFalse();
+    assertThat(response.get("error")).isEqualTo("access_denied");
+    assertThat(authentication.state.equals(response.get("state"))).isTrue();
+    assertThat(response.containsKey("code")).isFalse();
   }
 
   @Test
-  @DisplayName("REQ-038: Rotation liefert ein neues Refresh Token, das alte gilt nicht mehr und beendet die Anmeldung")
+  @DisplayName("REQ-038: rotation delivers a new refresh token, the old one is no longer valid and ends the login")
   void rotation() throws Exception {
-    var erstes = angemeldet().text("refresh_token");
+    var firstItem = loggedIn().text("refresh_token");
 
-    var antwort = erneuere(erstes);
-    assertThat(antwort.status).isEqualTo(200);
-    var zweites = antwort.text("refresh_token");
-    assertThat(zweites.equals(erstes)).isFalse();
-    assertThat(SignedJWT.parse(antwort.text("id_token")).getJWTClaimsSet().getClaim("nonce")).isNull();
+    var response = refresh(firstItem);
+    assertThat(response.status).isEqualTo(200);
+    var secondItem = response.text("refresh_token");
+    assertThat(secondItem.equals(firstItem)).isFalse();
+    assertThat(SignedJWT.parse(response.text("id_token")).getJWTClaimsSet().getClaim("nonce")).isNull();
 
-    assertThat(erneuere(erstes).text("error")).isEqualTo("invalid_grant");
-    assertThat(erneuere(zweites).text("error")).isEqualTo("invalid_grant");
-    assertThat(server.refreshAufrufe()).isEqualTo(3);
-    assertThat(server.gueltigeRefreshTokens()).isZero();
-    assertThat(server.protokoll()).filteredOn(a -> "refresh_token".equals(a.grantTyp()))
-        .extracting(Aufruf::refreshTokenNummer).containsExactly(1, 1, 2);
+    assertThat(refresh(firstItem).text("error")).isEqualTo("invalid_grant");
+    assertThat(refresh(secondItem).text("error")).isEqualTo("invalid_grant");
+    assertThat(server.refreshCalls()).isEqualTo(3);
+    assertThat(server.validRefreshTokens()).isZero();
+    assertThat(server.log()).filteredOn(a -> "refresh_token".equals(a.grantType()))
+        .extracting(Call::refreshTokenNumber).containsExactly(1, 1, 2);
   }
 
   @Test
-  @DisplayName("REQ-038: ohne Rotation bleibt das Refresh Token gültig und es kommt kein neues")
-  void ohneRotation() throws Exception {
-    server.setzeRotation(false);
-    var token = angemeldet().text("refresh_token");
+  @DisplayName("REQ-038: without rotation the refresh token stays valid and no new one is returned")
+  void withoutRotation() throws Exception {
+    server.setRotation(false);
+    var token = loggedIn().text("refresh_token");
 
-    var erste = erneuere(token);
-    var zweite = erneuere(token);
+    var first = refresh(token);
+    var second = refresh(token);
 
-    assertThat(erste.status).isEqualTo(200);
-    assertThat(erste.werte.containsKey("refresh_token")).isFalse();
-    assertThat(zweite.status).isEqualTo(200);
+    assertThat(first.status).isEqualTo(200);
+    assertThat(first.values.containsKey("refresh_token")).isFalse();
+    assertThat(second.status).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-038: Laufzeit des Access Token ist einstellbar und folgt der gestellten Uhr")
-  void laufzeit() throws Exception {
-    server.setzeAccessTokenLaufzeit(Duration.ofSeconds(15));
+  @DisplayName("REQ-038: the lifetime of the access token is configurable and follows the set clock")
+  void lifetime() throws Exception {
+    server.setAccessTokenLifetime(Duration.ofSeconds(15));
 
-    var antwort = angemeldet();
+    var response = loggedIn();
 
-    assertThat(((Number) antwort.werte.get("expires_in")).intValue()).isEqualTo(15);
-    var ansprueche = SignedJWT.parse(antwort.text("access_token")).getJWTClaimsSet();
-    assertThat(ansprueche.getExpirationTime().toInstant()).isEqualTo(UHR.instant().plusSeconds(15));
+    assertThat(((Number) response.values.get("expires_in")).intValue()).isEqualTo(15);
+    var claims = SignedJWT.parse(response.text("access_token")).getJWTClaimsSet();
+    assertThat(claims.getExpirationTime().toInstant()).isEqualTo(CLOCK.instant().plusSeconds(15));
   }
 
   @Test
-  @DisplayName("REQ-039: parallele Refresh-Aufrufe werden gezählt, während der Server sie anhält")
-  void zaehltParalleleAufrufe() throws Exception {
-    server.setzeRotation(false);
-    var token = angemeldet().text("refresh_token");
-    var halt = server.halteAn(Endpunkt.TOKEN);
-    var laufend = new ArrayList<java.util.concurrent.CompletableFuture<HttpResponse<String>>>();
+  @DisplayName("REQ-039: parallel refresh calls are counted while the server pauses them")
+  void countsParallelCalls() throws Exception {
+    server.setRotation(false);
+    var token = loggedIn().text("refresh_token");
+    var stopPoint = server.pause(Endpoint.TOKEN);
+    var running = new ArrayList<java.util.concurrent.CompletableFuture<HttpResponse<String>>>();
     for (var i = 0; i < 10; i++) {
-      laufend.add(client.sendAsync(anfrage(server.tokenAdresse(), refreshFormular(token), basic(), GEDULD),
+      running.add(client.sendAsync(request(server.tokenAddress(), refreshForm(token), basic(), PATIENCE),
           BodyHandlers.ofString()));
     }
 
-    assertThat(halt.warteAufAnfragen(10, GEDULD)).isTrue();
-    assertThat(server.refreshAufrufe()).isEqualTo(10);
-    assertThat(laufend).noneMatch(f -> f.isDone());
-    halt.gibFrei();
+    assertThat(stopPoint.awaitRequests(10, PATIENCE)).isTrue();
+    assertThat(server.refreshCalls()).isEqualTo(10);
+    assertThat(running).noneMatch(f -> f.isDone());
+    stopPoint.releaseIt();
 
-    for (var f : laufend) {
+    for (var f : running) {
       assertThat(f.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
     }
   }
 
   @Test
-  @DisplayName("REQ-040: eine eingestellte Ablehnung liefert invalid_grant, danach geht es wieder")
-  void ablehnung() throws Exception {
-    var token = angemeldet().text("refresh_token");
-    server.stoere(Endpunkt.TOKEN, Stoerung.ablehnung("invalid_grant"));
+  @DisplayName("REQ-040: a configured rejection delivers invalid_grant, afterwards it works again")
+  void rejection() throws Exception {
+    var token = loggedIn().text("refresh_token");
+    server.disrupt(Endpoint.TOKEN, Disruption.rejection("invalid_grant"));
 
-    var abgelehnt = erneuere(token);
-    assertThat(abgelehnt.status).isEqualTo(400);
-    assertThat(abgelehnt.text("error")).isEqualTo("invalid_grant");
+    var rejected = refresh(token);
+    assertThat(rejected.status).isEqualTo(400);
+    assertThat(rejected.text("error")).isEqualTo("invalid_grant");
 
-    server.entstoere(Endpunkt.TOKEN);
-    assertThat(erneuere(token).status).isEqualTo(200);
+    server.clearDisruption(Endpoint.TOKEN);
+    assertThat(refresh(token).status).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-040: verworfene und abgelaufene Refresh Tokens werden abgelehnt")
-  void verworfenUndAbgelaufen() throws Exception {
-    var verworfen = angemeldet().text("refresh_token");
-    server.verwerfeRefreshTokens();
-    assertThat(erneuere(verworfen).text("error")).isEqualTo("invalid_grant");
+  @DisplayName("REQ-040: discarded and expired refresh tokens are rejected")
+  void discardedAndExpired() throws Exception {
+    var discarded = loggedIn().text("refresh_token");
+    server.discardRefreshTokens();
+    assertThat(refresh(discarded).text("error")).isEqualTo("invalid_grant");
 
-    var alt = angemeldet().text("refresh_token");
-    UHR.stelleVor(Duration.ofHours(11));
-    assertThat(erneuere(alt).text("error")).isEqualTo("invalid_grant");
+    var old = loggedIn().text("refresh_token");
+    CLOCK.advance(Duration.ofHours(11));
+    assertThat(refresh(old).text("error")).isEqualTo("invalid_grant");
   }
 
   @Test
-  @DisplayName("REQ-041: ein hängender Token-Endpunkt führt zum Zeitlimit beim Client, andere Endpunkte antworten weiter")
-  void haengen() throws Exception {
-    var token = angemeldet().text("refresh_token");
-    var halt = server.halteAn(Endpunkt.TOKEN);
+  @DisplayName("REQ-041: a hanging token endpoint leads to a timeout at the client, other endpoints keep answering")
+  void hang() throws Exception {
+    var token = loggedIn().text("refresh_token");
+    var stopPoint = server.pause(Endpoint.TOKEN);
 
-    assertThatThrownBy(() -> sende(server.tokenAdresse(), refreshFormular(token), basic(), KURZ))
+    assertThatThrownBy(() -> send(server.tokenAddress(), refreshForm(token), basic(), SHORT))
         .isInstanceOf(HttpTimeoutException.class);
 
-    assertThat(halt.warteAufAnfragen(1, GEDULD)).isTrue();
-    assertThat(server.refreshAufrufe()).isEqualTo(1);
-    assertThat(hole(server.jwksAdresse()).statusCode()).isEqualTo(200);
+    assertThat(stopPoint.awaitRequests(1, PATIENCE)).isTrue();
+    assertThat(server.refreshCalls()).isEqualTo(1);
+    assertThat(fetch(server.jwksAddress()).statusCode()).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-041: Serverfehler und Verbindungsabbruch sind einstellbar")
-  void serverfehlerUndAbbruch() throws Exception {
-    var token = angemeldet().text("refresh_token");
-    server.stoere(Endpunkt.TOKEN, Stoerung.serverfehler(503));
-    assertThat(erneuere(token).status).isEqualTo(503);
+  @DisplayName("REQ-041: server errors and connection aborts are configurable")
+  void serverErrorAndAbort() throws Exception {
+    var token = loggedIn().text("refresh_token");
+    server.disrupt(Endpoint.TOKEN, Disruption.serverError(503));
+    assertThat(refresh(token).status).isEqualTo(503);
 
-    server.stoere(Endpunkt.TOKEN, Stoerung.verbindungsabbruch());
-    assertThatThrownBy(() -> erneuere(token)).isInstanceOf(IOException.class)
+    server.disrupt(Endpoint.TOKEN, Disruption.connectionAbort());
+    assertThatThrownBy(() -> refresh(token)).isInstanceOf(IOException.class)
         .isNotInstanceOf(HttpTimeoutException.class);
 
-    server.entstoere(Endpunkt.TOKEN);
-    assertThat(erneuere(token).status).isEqualTo(200);
+    server.clearDisruption(Endpoint.TOKEN);
+    assertThat(refresh(token).status).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-041: der Server lässt sich stoppen und auf demselben Port wieder starten")
-  void stoppenUndWiederStarten() throws Exception {
-    var token = angemeldet().text("refresh_token");
-    var vorher = server.issuer();
+  @DisplayName("REQ-041: the server can be stopped and restarted on the same port")
+  void stopAndRestart() throws Exception {
+    var token = loggedIn().text("refresh_token");
+    var before = server.issuer();
 
-    server.stoppe();
-    try (var frisch = server.vertrauen().neuerHttpClient()) {
-      assertThatThrownBy(() -> frisch.send(HttpRequest.newBuilder(server.jwksAdresse()).timeout(GEDULD).build(),
+    server.stop();
+    try (var fresh = server.trust().newClient()) {
+      assertThatThrownBy(() -> fresh.send(HttpRequest.newBuilder(server.jwksAddress()).timeout(PATIENCE).build(),
           BodyHandlers.ofString())).isInstanceOf(IOException.class);
     }
-    server.starteWieder();
+    server.restart();
 
-    assertThat(server.issuer()).isEqualTo(vorher);
-    assertThat(erneuere(token).status).isEqualTo(200);
+    assertThat(server.issuer()).isEqualTo(before);
+    assertThat(refresh(token).status).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-042: ein widerrufenes Refresh Token wird abgelehnt")
-  void widerruf() throws Exception {
-    var token = angemeldet().text("refresh_token");
+  @DisplayName("REQ-042: a revoked refresh token is rejected")
+  void revocation() throws Exception {
+    var token = loggedIn().text("refresh_token");
 
-    var antwort = sende(server.widerrufAdresse(), new LinkedHashMap<>(Map.of("token", token)), basic(), GEDULD);
+    var response = send(server.revocationAddress(), new LinkedHashMap<>(Map.of("token", token)), basic(), PATIENCE);
 
-    assertThat(antwort.status).isEqualTo(200);
-    assertThat(server.widerrufAufrufe()).isEqualTo(1);
-    assertThat(server.gueltigeRefreshTokens()).isZero();
-    assertThat(erneuere(token).text("error")).isEqualTo("invalid_grant");
-    var unbekannt = sende(server.widerrufAdresse(), new LinkedHashMap<>(Map.of("token", zufall())), basic(), GEDULD);
-    assertThat(unbekannt.status).isEqualTo(200);
+    assertThat(response.status).isEqualTo(200);
+    assertThat(server.revocationCalls()).isEqualTo(1);
+    assertThat(server.validRefreshTokens()).isZero();
+    assertThat(refresh(token).text("error")).isEqualTo("invalid_grant");
+    var unknown = send(server.revocationAddress(), new LinkedHashMap<>(Map.of("token", randomness())), basic(), PATIENCE);
+    assertThat(unknown.status).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-042: Widerruf ohne gültigen Client-Nachweis wird abgelehnt und wirkt nicht")
-  void widerrufOhneNachweis() throws Exception {
-    var token = angemeldet().text("refresh_token");
+  @DisplayName("REQ-042: revocation without valid client authentication is rejected and has no effect")
+  void revocationWithoutProof() throws Exception {
+    var token = loggedIn().text("refresh_token");
 
-    var antwort = sende(server.widerrufAdresse(), new LinkedHashMap<>(Map.of("token", token)), basic(zufall()), GEDULD);
+    var response = send(server.revocationAddress(), new LinkedHashMap<>(Map.of("token", token)), basic(randomness()), PATIENCE);
 
-    assertThat(antwort.status).isEqualTo(401);
-    assertThat(erneuere(token).status).isEqualTo(200);
+    assertThat(response.status).isEqualTo(401);
+    assertThat(refresh(token).status).isEqualTo(200);
   }
 
   @Test
-  @DisplayName("REQ-043: ein gestörter Widerruf wird gezählt und lässt das Token gültig")
-  void widerrufGestoert() throws Exception {
-    var token = angemeldet().text("refresh_token");
-    server.stoere(Endpunkt.WIDERRUF, Stoerung.serverfehler(500));
-    var formular = new LinkedHashMap<>(Map.of("token", token));
+  @DisplayName("REQ-043: a disrupted revocation is counted and leaves the token valid")
+  void revocationDisrupted() throws Exception {
+    var token = loggedIn().text("refresh_token");
+    server.disrupt(Endpoint.REVOCATION, Disruption.serverError(500));
+    var form = new LinkedHashMap<>(Map.of("token", token));
 
-    assertThat(sende(server.widerrufAdresse(), formular, basic(), GEDULD).status).isEqualTo(500);
-    server.halteAn(Endpunkt.WIDERRUF);
-    assertThatThrownBy(() -> sende(server.widerrufAdresse(), formular, basic(), KURZ))
+    assertThat(send(server.revocationAddress(), form, basic(), PATIENCE).status).isEqualTo(500);
+    server.pause(Endpoint.REVOCATION);
+    assertThatThrownBy(() -> send(server.revocationAddress(), form, basic(), SHORT))
         .isInstanceOf(HttpTimeoutException.class);
 
-    assertThat(server.widerrufAufrufe()).isEqualTo(2);
-    assertThat(server.gueltigeRefreshTokens()).isEqualTo(1);
+    assertThat(server.revocationCalls()).isEqualTo(2);
+    assertThat(server.validRefreshTokens()).isEqualTo(1);
   }
 
   @Test
-  @DisplayName("REQ-027: Discovery passt zum Aussteller und wird von Spring Security gelesen")
+  @DisplayName("REQ-027: the discovery matches the issuer and is read by Spring Security")
   void discovery() throws Exception {
-    try (var standard = server.vertrauen().alsStandardVertrauen()) {
-      var registrierung = ClientRegistrations.fromIssuerLocation(server.issuer())
-          .clientId(server.clientId()).clientSecret(server.clientGeheimnis()).build();
+    try (var standard = server.trust().trustByDefault()) {
+      var registration = ClientRegistrations.fromIssuerLocation(server.issuer())
+          .clientId(server.clientId()).clientSecret(server.clientSecretValue()).build();
 
-      var anbieter = registrierung.getProviderDetails();
-      assertThat(anbieter.getIssuerUri()).isEqualTo(server.issuer());
-      assertThat(anbieter.getAuthorizationUri()).isEqualTo(server.autorisierungsAdresse().toString());
-      assertThat(anbieter.getTokenUri()).isEqualTo(server.tokenAdresse().toString());
-      assertThat(anbieter.getJwkSetUri()).isEqualTo(server.jwksAdresse().toString());
-      assertThat(anbieter.getConfigurationMetadata())
-          .containsEntry("revocation_endpoint", server.widerrufAdresse().toString())
-          .containsEntry("end_session_endpoint", server.abmeldeAdresse().toString());
+      var provider = registration.getProviderDetails();
+      assertThat(provider.getIssuerUri()).isEqualTo(server.issuer());
+      assertThat(provider.getAuthorizationUri()).isEqualTo(server.authorizationAddress().toString());
+      assertThat(provider.getTokenUri()).isEqualTo(server.tokenAddress().toString());
+      assertThat(provider.getJwkSetUri()).isEqualTo(server.jwksAddress().toString());
+      assertThat(provider.getConfigurationMetadata())
+          .containsEntry("revocation_endpoint", server.revocationAddress().toString())
+          .containsEntry("end_session_endpoint", server.logoutAddress().toString());
     }
   }
 
   @Test
-  @DisplayName("REQ-041: ohne den Truststore scheitert der TLS-Aufbau")
-  void ohneTruststore() {
-    try (var fremd = HttpClient.newHttpClient()) {
-      var anfrage = HttpRequest.newBuilder(server.jwksAdresse()).timeout(GEDULD).build();
+  @DisplayName("REQ-041: without the truststore the TLS setup fails")
+  void withoutTruststore() {
+    try (var foreign = HttpClient.newHttpClient()) {
+      var request = HttpRequest.newBuilder(server.jwksAddress()).timeout(PATIENCE).build();
 
-      assertThatThrownBy(() -> fremd.send(anfrage, BodyHandlers.ofString()))
+      assertThatThrownBy(() -> foreign.send(request, BodyHandlers.ofString()))
           .isInstanceOf(SSLHandshakeException.class);
     }
-    assertThat(server.aufrufe(Endpunkt.SCHLUESSEL)).isZero();
+    assertThat(server.calls(Endpoint.KEY)).isZero();
   }
 
   @Test
-  @DisplayName("REQ-041: ein Spring-SSL-Bundle mit dem Truststore vertraut genau diesem Server, ohne die JVM zu ändern")
+  @DisplayName("REQ-041: a Spring SSL bundle with the truststore trusts exactly this server without changing the JVM")
   void sslBundle() throws Exception {
-    var vertrauen = server.vertrauen();
-    var eigenschaften = vertrauen.springEigenschaften("idp");
-    var praefix = "spring.ssl.bundle.jks.idp.truststore.";
-    var bundle = SslBundle.of(new JksSslStoreBundle(null, new JksSslStoreDetails(eigenschaften.get(praefix + "type"),
-        null, eigenschaften.get(praefix + "location"), eigenschaften.get(praefix + "password"))));
+    var trust = server.trust();
+    var properties = trust.springProperties("idp");
+    var prefix = "spring.ssl.bundle.jks.idp.truststore.";
+    var bundle = SslBundle.of(new JksSslStoreBundle(null, new JksSslStoreDetails(properties.get(prefix + "type"),
+        null, properties.get(prefix + "location"), properties.get(prefix + "password"))));
 
-    try (var mitBundle = HttpClient.newBuilder().sslContext(bundle.createSslContext()).build()) {
-      var antwort = mitBundle.send(HttpRequest.newBuilder(server.jwksAdresse()).timeout(GEDULD).build(),
+    try (var withBundle = HttpClient.newBuilder().sslContext(bundle.createSslContext()).build()) {
+      var response = withBundle.send(HttpRequest.newBuilder(server.jwksAddress()).timeout(PATIENCE).build(),
           BodyHandlers.ofString());
-      assertThat(antwort.statusCode()).isEqualTo(200);
+      assertThat(response.statusCode()).isEqualTo(200);
     }
-    assertThat(vertrauen.zertifikatPem()).startsWith("-----BEGIN CERTIFICATE-----");
+    assertThat(trust.certificatePem()).startsWith("-----BEGIN CERTIFICATE-----");
   }
 
   @Test
-  @DisplayName("REQ-039: zurücksetzen löscht Zähler, Störungen, Tokens und Einstellungen")
-  void setztZurueck() throws Exception {
-    var token = angemeldet().text("refresh_token");
-    server.stoere(Endpunkt.TOKEN, Stoerung.serverfehler(500));
-    server.setzeBenutzer("ben", "Ben Muster");
-    erneuere(token);
+  @DisplayName("REQ-039: resetting deletes counters, disruptions, tokens and settings")
+  void resets() throws Exception {
+    var token = loggedIn().text("refresh_token");
+    server.disrupt(Endpoint.TOKEN, Disruption.serverError(500));
+    server.setUser("ben", "Ben Muster");
+    refresh(token);
 
-    server.zuruecksetzen();
+    server.reset();
 
-    assertThat(server.refreshAufrufe()).isZero();
-    assertThat(server.protokoll()).isEmpty();
-    assertThat(server.geheimeWerte()).hasSize(1);
-    assertThat(erneuere(token).status).isEqualTo(400);
-    var id = SignedJWT.parse(angemeldet().text("id_token")).getJWTClaimsSet();
+    assertThat(server.refreshCalls()).isZero();
+    assertThat(server.log()).isEmpty();
+    assertThat(server.secretValues()).hasSize(1);
+    assertThat(refresh(token).status).isEqualTo(400);
+    var id = SignedJWT.parse(loggedIn().text("id_token")).getJWTClaimsSet();
     assertThat(id.getSubject()).isEqualTo("anna");
   }
 
   @Test
-  @DisplayName("REQ-039: zurücksetzen wartet auf laufende Anfragen, damit keine Reste im nächsten Test landen")
-  void zuruecksetzenWartetAufLaufendeAnfragen() throws Exception {
-    var vorDemEintrag = new CountDownLatch(1);
-    var weiter = new CountDownLatch(1);
-    var halt = server.halteAn(Endpunkt.TOKEN);
-    server.vorDemProtokollieren = () -> {
-      vorDemEintrag.countDown();
+  @DisplayName("REQ-039: resetting waits for running requests so that no leftovers end up in the next test")
+  void resetAwaitsRunningRequests() throws Exception {
+    var beforeEntry = new CountDownLatch(1);
+    var resume = new CountDownLatch(1);
+    var stopPoint = server.pause(Endpoint.TOKEN);
+    server.beforeLogging = () -> {
+      beforeEntry.countDown();
       try {
-        weiter.await(10, TimeUnit.SECONDS);
+        resume.await(10, TimeUnit.SECONDS);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
     };
-    var angehalten = client.sendAsync(anfrage(server.tokenAdresse(), refreshFormular(zufall()), basic(), GEDULD),
+    var halted = client.sendAsync(request(server.tokenAddress(), refreshForm(randomness()), basic(), PATIENCE),
         BodyHandlers.ofString());
-    assertThat(halt.warteAufAnfragen(1, GEDULD)).isTrue();
+    assertThat(stopPoint.awaitRequests(1, PATIENCE)).isTrue();
 
-    var ruecksetzer = new Thread(server::zuruecksetzen);
-    ruecksetzer.start();
-    assertThat(vorDemEintrag.await(10, TimeUnit.SECONDS)).isTrue();
-    // Weiter erst, wenn das Zurücksetzen wartet (oder, falls es nicht wartet, schon fertig ist).
-    while (ruecksetzer.getState() != Thread.State.WAITING && ruecksetzer.getState() != Thread.State.TERMINATED) {
+    var resetter = new Thread(server::reset);
+    resetter.start();
+    assertThat(beforeEntry.await(10, TimeUnit.SECONDS)).isTrue();
+    // Continue only once the reset is waiting (or, if it does not wait, has already finished).
+    while (resetter.getState() != Thread.State.WAITING && resetter.getState() != Thread.State.TERMINATED) {
       Thread.onSpinWait();
     }
-    weiter.countDown();
-    ruecksetzer.join(GEDULD);
-    angehalten.handle((antwort, fehler) -> antwort).get(10, TimeUnit.SECONDS);
-    server.vorDemProtokollieren = () -> {};
+    resume.countDown();
+    resetter.join(PATIENCE);
+    halted.handle((response, error) -> response).get(10, TimeUnit.SECONDS);
+    server.beforeLogging = () -> {};
 
-    assertThat(server.protokoll()).isEmpty();
-    assertThat(server.refreshAufrufe()).isZero();
+    assertThat(server.log()).isEmpty();
+    assertThat(server.refreshCalls()).isZero();
   }
 
   @Test
-  @DisplayName("REQ-041: close beendet auch hängende Anfragen und lässt keine Threads und Dateien zurück")
-  void schliessenRaeumtAuf() throws Exception {
-    var eigener = TestIdentityServer.starte();
-    var halt = eigener.halteAn(Endpunkt.SCHLUESSEL);
-    var truststore = eigener.vertrauen().truststore();
-    var fehler = new AtomicReference<Throwable>();
-    try (var eigenerClient = eigener.vertrauen().neuerHttpClient()) {
-      var laufend = eigenerClient.sendAsync(HttpRequest.newBuilder(eigener.jwksAdresse()).timeout(GEDULD).build(),
-          BodyHandlers.ofString()).whenComplete((antwort, ursache) -> fehler.set(ursache));
-      assertThat(halt.warteAufAnfragen(1, GEDULD)).isTrue();
+  @DisplayName("REQ-041: close also ends hanging requests and leaves no threads or files behind")
+  void closingCleansUp() throws Exception {
+    var own = TestIdentityServer.start();
+    var stopPoint = own.pause(Endpoint.KEY);
+    var truststore = own.trust().truststore();
+    var error = new AtomicReference<Throwable>();
+    try (var customClient = own.trust().newClient()) {
+      var running = customClient.sendAsync(HttpRequest.newBuilder(own.jwksAddress()).timeout(PATIENCE).build(),
+          BodyHandlers.ofString()).whenComplete((response, cause) -> error.set(cause));
+      assertThat(stopPoint.awaitRequests(1, PATIENCE)).isTrue();
 
-      eigener.close();
+      own.close();
 
-      assertThat(laufend.handle((antwort, ursache) -> ursache != null).get(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(running.handle((response, cause) -> cause != null).get(10, TimeUnit.SECONDS)).isTrue();
     }
     assertThat(truststore).doesNotExist();
-    assertThat(eigener.laufendeThreads()).isZero();
+    assertThat(own.runningThreads()).isZero();
   }
 
-  // --- Hilfen -------------------------------------------------------------------------------------------------------
+  // --- Helpers ------------------------------------------------------------------------------------------------------
 
-  private record Antwort(int status, Map<String, Object> werte) {
+  private record Response(int status, Map<String, Object> values) {
     String text(String name) {
-      return (String) werte.get(name);
+      return (String) values.get(name);
     }
 
-    /** Ohne Werte, weil AssertJ das Objekt bei Fehlern ausgeben kann. */
+    /** Without values, because AssertJ may print the object on failures. */
     @Override
     public String toString() {
-      return "Antwort[status=" + status + "]";
+      return "Response[status=" + status + "]";
     }
   }
 
-  private static final class Anmeldung {
-    final String verifier = zufall();
-    final String state = zufall();
-    final String nonce = zufall();
-    private final Map<String, String> anfrage = new LinkedHashMap<>();
+  private static final class LoginSetup {
+    final String verifier = randomness();
+    final String state = randomness();
+    final String nonce = randomness();
+    private final Map<String, String> request = new LinkedHashMap<>();
 
-    Anmeldung() {
-      anfrage.put("response_type", "code");
-      anfrage.put("client_id", server.clientId());
-      anfrage.put("redirect_uri", RUECKADRESSE);
-      anfrage.put("scope", "openid profile");
-      anfrage.put("state", state);
-      anfrage.put("nonce", nonce);
-      anfrage.put("code_challenge", sha256(verifier));
-      anfrage.put("code_challenge_method", "S256");
+    LoginSetup() {
+      request.put("response_type", "code");
+      request.put("client_id", server.clientId());
+      request.put("redirect_uri", REDIRECT_URI);
+      request.put("scope", "openid profile");
+      request.put("state", state);
+      request.put("nonce", nonce);
+      request.put("code_challenge", sha256(verifier));
+      request.put("code_challenge_method", "S256");
     }
 
-    Anmeldung mit(String name, String wert) {
-      anfrage.put(name, wert);
+    LoginSetup with(String name, String value) {
+      request.put(name, value);
       return this;
     }
 
-    URI adresse() {
-      return URI.create(server.autorisierungsAdresse() + "?" + kodiert(anfrage));
+    URI address() {
+      return URI.create(server.authorizationAddress() + "?" + encoded(request));
     }
   }
 
-  private static String code(Anmeldung anmeldung) {
-    return parameter(server.anmelden(anmeldung.adresse())).get("code");
+  private static String code(LoginSetup authentication) {
+    return parameter(server.logIn(authentication.address())).get("code");
   }
 
-  private static Antwort angemeldet() throws Exception {
-    var anmeldung = new Anmeldung();
-    var antwort = loeseEin(code(anmeldung), anmeldung.verifier);
-    assertThat(antwort.status).isEqualTo(200);
-    return antwort;
+  private static Response loggedIn() throws Exception {
+    var authentication = new LoginSetup();
+    var response = redeem(code(authentication), authentication.verifier);
+    assertThat(response.status).isEqualTo(200);
+    return response;
   }
 
-  private static Map<String, String> codeFormular(String code, String verifier) {
-    return new LinkedHashMap<>(Map.of("grant_type", "authorization_code", "code", code, "redirect_uri", RUECKADRESSE,
+  private static Map<String, String> codeForm(String code, String verifier) {
+    return new LinkedHashMap<>(Map.of("grant_type", "authorization_code", "code", code, "redirect_uri", REDIRECT_URI,
         "code_verifier", verifier));
   }
 
-  private static Map<String, String> refreshFormular(String token) {
+  private static Map<String, String> refreshForm(String token) {
     return new LinkedHashMap<>(Map.of("grant_type", "refresh_token", "refresh_token", token));
   }
 
-  private static Antwort loeseEin(String code, String verifier) throws Exception {
-    return sende(server.tokenAdresse(), codeFormular(code, verifier), basic(), GEDULD);
+  private static Response redeem(String code, String verifier) throws Exception {
+    return send(server.tokenAddress(), codeForm(code, verifier), basic(), PATIENCE);
   }
 
-  private static Antwort erneuere(String token) throws Exception {
-    return sende(server.tokenAdresse(), refreshFormular(token), basic(), GEDULD);
+  private static Response refresh(String token) throws Exception {
+    return send(server.tokenAddress(), refreshForm(token), basic(), PATIENCE);
   }
 
   private static String basic() {
-    return basic(server.clientGeheimnis());
+    return basic(server.clientSecretValue());
   }
 
-  private static String basic(String geheimnis) {
+  private static String basic(String secretText) {
     return "Basic " + Base64.getEncoder()
-        .encodeToString((server.clientId() + ":" + geheimnis).getBytes(StandardCharsets.UTF_8));
+        .encodeToString((server.clientId() + ":" + secretText).getBytes(StandardCharsets.UTF_8));
   }
 
-  private static HttpRequest anfrage(URI adresse, Map<String, String> formular, String nachweis, Duration limit) {
-    var anfrage = HttpRequest.newBuilder(adresse).timeout(limit)
+  private static HttpRequest request(URI address, Map<String, String> form, String proof, Duration limit) {
+    var request = HttpRequest.newBuilder(address).timeout(limit)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .POST(HttpRequest.BodyPublishers.ofString(kodiert(formular)));
-    if (nachweis != null) {
-      anfrage.header("Authorization", nachweis);
+        .POST(HttpRequest.BodyPublishers.ofString(encoded(form)));
+    if (proof != null) {
+      request.header("Authorization", proof);
     }
-    return anfrage.build();
+    return request.build();
   }
 
-  private static Antwort sende(URI adresse, Map<String, String> formular, String nachweis, Duration limit)
+  private static Response send(URI address, Map<String, String> form, String proof, Duration limit)
       throws Exception {
-    var antwort = client.send(anfrage(adresse, formular, nachweis, limit), BodyHandlers.ofString());
-    var text = antwort.body();
-    return new Antwort(antwort.statusCode(), text.isEmpty() ? new HashMap<>() : JSONObjectUtils.parse(text));
+    var response = client.send(request(address, form, proof, limit), BodyHandlers.ofString());
+    var text = response.body();
+    return new Response(response.statusCode(), text.isEmpty() ? new HashMap<>() : JSONObjectUtils.parse(text));
   }
 
-  private static HttpResponse<String> hole(URI adresse) throws Exception {
-    return client.send(HttpRequest.newBuilder(adresse).timeout(GEDULD).build(), BodyHandlers.ofString());
+  private static HttpResponse<String> fetch(URI address) throws Exception {
+    return client.send(HttpRequest.newBuilder(address).timeout(PATIENCE).build(), BodyHandlers.ofString());
   }
 
-  private static String kodiert(Map<String, String> werte) {
-    return werte.entrySet().stream()
+  private static String encoded(Map<String, String> values) {
+    return values.entrySet().stream()
         .map(e -> e.getKey() + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
         .collect(Collectors.joining("&"));
   }
 
-  private static Map<String, String> parameter(URI adresse) {
-    var werte = new HashMap<String, String>();
-    for (var paar : adresse.getRawQuery().split("&")) {
-      var teile = paar.split("=", 2);
-      werte.put(teile[0], URLDecoder.decode(teile[1], StandardCharsets.UTF_8));
+  private static Map<String, String> parameter(URI address) {
+    var values = new HashMap<String, String>();
+    for (var pair : address.getRawQuery().split("&")) {
+      var parts = pair.split("=", 2);
+      values.put(parts[0], URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
     }
-    return werte;
+    return values;
   }
 
-  private static String zufall() {
+  private static String randomness() {
     var bytes = new byte[32];
     new SecureRandom().nextBytes(bytes);
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -639,21 +639,21 @@ class TestIdentityServerTest {
     }
   }
 
-  private static final class VerstellbareUhr extends Clock {
+  private static final class AdjustableClock extends Clock {
     private static final Instant START = Instant.parse("2026-12-30T12:00:00Z");
-    private volatile Instant jetzt = START;
+    private volatile Instant now = START;
 
-    void stelleVor(Duration dauer) {
-      jetzt = jetzt.plus(dauer);
+    void advance(Duration duration) {
+      now = now.plus(duration);
     }
 
-    void stelleZurueck() {
-      jetzt = START;
+    void rewind() {
+      now = START;
     }
 
     @Override
     public Instant instant() {
-      return jetzt;
+      return now;
     }
 
     @Override

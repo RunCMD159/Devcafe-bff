@@ -36,142 +36,142 @@ import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
- * <strong>Nur für Tests.</strong> Kleiner Identity Server über HTTPS mit steuerbaren Fehlern, als Ersatz für Keycloak in
- * Java-Tests (ADR 0004). Er meldet ohne Passwort an, hält alles im Speicher und darf nie außerhalb von Tests laufen. Er
- * lauscht nur auf {@code 127.0.0.1}.
+ * <strong>For tests only.</strong> Small identity server over HTTPS with controllable errors, as a replacement for
+ * Keycloak in Java tests (ADR 0004). It logs in without a password, keeps everything in memory and must never run
+ * outside of tests. It listens on {@code 127.0.0.1} only.
  *
  * <pre>{@code
- * try (var idp = TestIdentityServer.starte()) {
- *   idp.erlaubeRueckadresse("https://app.example.com/bff/callback");
- *   URI rueckleitung = idp.anmelden(autorisierungsAnfrage); // enthält code und state
- *   var halt = idp.halteAn(Endpunkt.TOKEN);                 // Refresh offen halten
- *   halt.warteAufAnfragen(1, Duration.ofSeconds(5));
- *   halt.gibFrei();
- *   idp.refreshAufrufe();
+ * try (var idp = TestIdentityServer.start()) {
+ *   idp.allowRedirectUri("https://app.example.com/bff/callback");
+ *   URI redirectBack = idp.logIn(authorizationRequest);    // contains code and state
+ *   var stopPoint = idp.pause(Endpoint.TOKEN);             // keep the refresh open
+ *   stopPoint.awaitRequests(1, Duration.ofSeconds(5));
+ *   stopPoint.releaseIt();
+ *   idp.refreshCalls();
  * }
  * }</pre>
  *
- * <p>Clients vertrauen dem Zertifikat über {@link #vertrauen}. Die Klasse braucht weder JUnit noch Spring und trägt keine
- * Spring-Annotationen, damit kein Component-Scan sie aufgreift.
+ * <p>Clients trust the certificate via {@link #trust}. The class needs neither JUnit nor Spring and carries no Spring
+ * annotations, so that no component scan picks it up.
  */
 public final class TestIdentityServer implements AutoCloseable {
 
   private static final String REALM = "/realms/devcafe";
   private static final String CLIENT_ID = "bestell-bff";
-  private static final String DEMO_RUECKADRESSE = "https://app.example.com/bff/callback";
+  private static final String DEMO_REDIRECT_URI = "https://app.example.com/bff/callback";
 
-  private static final List<String> VERFAHREN = List.of("client_secret_basic", "client_secret_post");
+  private static final List<String> METHODS = List.of("client_secret_basic", "client_secret_post");
 
-  private volatile List<String> nachweisverfahren = VERFAHREN;
-  private final String clientGeheimnis = zufall();
-  private final Ausgabestelle ausgabe;
-  private final TestZertifikat zertifikat = TestZertifikat.desTestlaufs();
-  private final Path ordner;
-  private final Vertrauen vertrauen;
+  private volatile List<String> proofMethod = METHODS;
+  private final String clientSecretValue = randomness();
+  private final TokenIssuer output;
+  private final TestCertificate certificate = TestCertificate.ofTestRun();
+  private final Path directory;
+  private final Trust trust;
   private final int port;
 
-  private final Set<String> rueckadressen = ConcurrentHashMap.newKeySet();
-  private final Map<Endpunkt, Stoerung> stoerungen = new ConcurrentHashMap<>();
-  private final Map<Endpunkt, Haltepunkt> haltepunkte = new ConcurrentHashMap<>();
-  private final Map<Endpunkt, AtomicInteger> aufrufe = new EnumMap<>(Endpunkt.class);
-  private final AtomicInteger codeEinloesungen = new AtomicInteger();
-  private final AtomicInteger refreshAufrufe = new AtomicInteger();
-  private final List<Aufruf> protokoll = new CopyOnWriteArrayList<>();
+  private final Set<String> redirectAddresses = ConcurrentHashMap.newKeySet();
+  private final Map<Endpoint, Disruption> disruptions = new ConcurrentHashMap<>();
+  private final Map<Endpoint, Breakpoint> breakpoints = new ConcurrentHashMap<>();
+  private final Map<Endpoint, AtomicInteger> calls = new EnumMap<>(Endpoint.class);
+  private final AtomicInteger codeRedemptions = new AtomicInteger();
+  private final AtomicInteger refreshCalls = new AtomicInteger();
+  private final List<Call> log = new CopyOnWriteArrayList<>();
   private final List<Thread> threads = new CopyOnWriteArrayList<>();
 
-  /** Nur für den Test des Zurücksetzens: läuft in der Anfrage direkt vor dem Eintrag ins Protokoll. */
-  volatile Runnable vorDemProtokollieren = () -> {};
+  /** Only for the test of resetting: runs in the request directly before the entry into the log. */
+  volatile Runnable beforeLogging = () -> {};
 
-  /** Anfragen halten die Lesesperre, das Zurücksetzen die Schreibsperre: Es wartet so auf alle laufenden. */
-  private final ReadWriteLock laufend = new ReentrantReadWriteLock();
+  /** Requests hold the read lock, resetting takes the write lock: this way it waits for all running ones. */
+  private final ReadWriteLock running = new ReentrantReadWriteLock();
 
   private HttpsServer server;
-  private ExecutorService ausfuehrer;
-  private boolean geschlossen;
+  private ExecutorService executor;
+  private boolean closed;
 
-  private TestIdentityServer(Clock uhr) {
-    ausgabe = new Ausgabestelle(uhr);
-    for (var endpunkt : Endpunkt.values()) {
-      aufrufe.put(endpunkt, new AtomicInteger());
+  private TestIdentityServer(Clock clock) {
+    output = new TokenIssuer(clock);
+    for (var endpoint : Endpoint.values()) {
+      calls.put(endpoint, new AtomicInteger());
     }
-    rueckadressen.add(DEMO_RUECKADRESSE);
+    redirectAddresses.add(DEMO_REDIRECT_URI);
     try {
-      ordner = Files.createTempDirectory("test-identity-server");
+      directory = Files.createTempDirectory("test-identity-server");
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    vertrauen = new Vertrauen(zertifikat.zertifikat(), ordner.resolve("truststore.p12"), zufall());
-    port = oeffne(0);
+    trust = new Trust(certificate.certificate(), directory.resolve("truststore.p12"), randomness());
+    port = open(0);
   }
 
-  public static TestIdentityServer starte() {
-    return starte(Clock.systemUTC());
+  public static TestIdentityServer start() {
+    return start(Clock.systemUTC());
   }
 
-  /** Die Uhr bestimmt Ausstellung und Ablauf von Codes und Tokens, nicht die Gültigkeit des Zertifikats. */
-  public static TestIdentityServer starte(Clock uhr) {
-    return new TestIdentityServer(uhr);
+  /** The clock determines issuance and expiry of codes and tokens, not the validity of the certificate. */
+  public static TestIdentityServer start(Clock clock) {
+    return new TestIdentityServer(clock);
   }
 
-  // --- Adressen und Zugangsdaten ------------------------------------------------------------------------------------
+  // --- Addresses and credentials ------------------------------------------------------------------------------------
 
   public String issuer() {
     return "https://127.0.0.1:" + port + REALM;
   }
 
-  public URI discoveryAdresse() {
-    return adresse(Endpunkt.DISCOVERY);
+  public URI discoveryAddress() {
+    return address(Endpoint.DISCOVERY);
   }
 
-  public URI jwksAdresse() {
-    return adresse(Endpunkt.SCHLUESSEL);
+  public URI jwksAddress() {
+    return address(Endpoint.KEY);
   }
 
-  public URI autorisierungsAdresse() {
-    return adresse(Endpunkt.AUTORISIERUNG);
+  public URI authorizationAddress() {
+    return address(Endpoint.AUTHORIZATION);
   }
 
-  public URI tokenAdresse() {
-    return adresse(Endpunkt.TOKEN);
+  public URI tokenAddress() {
+    return address(Endpoint.TOKEN);
   }
 
-  public URI widerrufAdresse() {
-    return adresse(Endpunkt.WIDERRUF);
+  public URI revocationAddress() {
+    return address(Endpoint.REVOCATION);
   }
 
-  public URI abmeldeAdresse() {
-    return adresse(Endpunkt.ABMELDUNG);
+  public URI logoutAddress() {
+    return address(Endpoint.LOGOUT);
   }
 
-  private URI adresse(Endpunkt endpunkt) {
-    return URI.create(issuer() + endpunkt.pfad);
+  private URI address(Endpoint endpoint) {
+    return URI.create(issuer() + endpoint.path);
   }
 
   public String clientId() {
     return CLIENT_ID;
   }
 
-  /** Zufällig je Server. */
-  public String clientGeheimnis() {
-    return clientGeheimnis;
+  /** Random per server. */
+  public String clientSecretValue() {
+    return clientSecretValue;
   }
 
-  public Vertrauen vertrauen() {
-    return vertrauen;
+  public Trust trust() {
+    return trust;
   }
 
   /**
-   * Spielt den Browser am Autorisierungs-Endpunkt.
+   * Plays the browser at the authorization endpoint.
    *
-   * @return das Ziel der Rückleitung mit {@code code} oder {@code error}
-   * @throws IllegalStateException wenn der Server nicht weiterleitet, etwa bei fremder Rückgabeadresse
+   * @return the target of the redirect back with {@code code} or {@code error}
+   * @throws IllegalStateException if the server does not redirect, for example with a foreign redirect address
    */
-  public URI anmelden(URI autorisierungsAnfrage) {
-    try (var browser = vertrauen.neuerHttpClient()) {
-      var antwort = browser.send(HttpRequest.newBuilder(autorisierungsAnfrage).timeout(Duration.ofSeconds(10)).build(),
+  public URI logIn(URI authorizationRequest) {
+    try (var browser = trust.newClient()) {
+      var response = browser.send(HttpRequest.newBuilder(authorizationRequest).timeout(Duration.ofSeconds(10)).build(),
           HttpResponse.BodyHandlers.discarding());
-      return antwort.headers().firstValue("Location").map(URI::create).orElseThrow(
-          () -> new IllegalStateException("Keine Rückleitung, Status " + antwort.statusCode()));
+      return response.headers().firstValue("Location").map(URI::create).orElseThrow(
+          () -> new IllegalStateException("No redirect back, status " + response.statusCode()));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } catch (InterruptedException e) {
@@ -180,126 +180,129 @@ public final class TestIdentityServer implements AutoCloseable {
     }
   }
 
-  // --- Steuerung ----------------------------------------------------------------------------------------------------
-
-  /** Rückgabeadressen werden zeichengenau verglichen. {@code https://app.example.com/bff/callback} gilt immer. */
-  public void erlaubeRueckadresse(String adresse) {
-    rueckadressen.add(adresse);
-  }
-
-  /** Gilt für Access und ID Token neu ausgestellter Antworten; Standard 60 Sekunden. */
-  public void setzeAccessTokenLaufzeit(Duration laufzeit) {
-    ausgabe.setzeAccessTokenLaufzeit(laufzeit);
-  }
+  // --- Control ------------------------------------------------------------------------------------------------------
 
   /**
-   * Standard an: Jedes Refresh Token gilt einmal. Aus: Das Token bleibt gültig und die Antwort auf einen Refresh enthält
-   * kein neues.
+   * Redirect addresses are compared character by character. {@code https://app.example.com/bff/callback} is always
+   * valid.
    */
-  public void setzeRotation(boolean ein) {
-    ausgabe.setzeRotation(ein);
+  public void allowRedirectUri(String address) {
+    redirectAddresses.add(address);
   }
 
-  /** Benutzer der folgenden Anmeldungen; Standard {@code anna}. */
-  public void setzeBenutzer(String kennung, String anzeigename) {
-    ausgabe.setzeBenutzer(kennung, anzeigename);
-  }
-
-  /** Beendet alle Anmeldungen, wie eine Sperrung durch die Verwaltung: Jeder Refresh wird abgelehnt. */
-  public void verwerfeRefreshTokens() {
-    ausgabe.verwerfeRefreshTokens();
-  }
-
-  /** Angebotene Verfahren zum Client-Nachweis; {@code null} lässt die Angabe in der Discovery weg. */
-  public void setzeNachweisverfahren(List<String> verfahren) {
-    nachweisverfahren = verfahren;
-  }
-
-  /** Folgende ID Tokens nennen diesen Aussteller statt des eigenen. */
-  public void setzeAusstellerImIdToken(String aussteller) {
-    ausgabe.setzeAusstellerImIdToken(aussteller);
-  }
-
-  public void stoere(Endpunkt endpunkt, Stoerung stoerung) {
-    stoerungen.put(endpunkt, stoerung);
-  }
-
-  /** Hebt Störung und Haltepunkt des Endpunkts auf; angehaltene Anfragen enden ohne Antwort. */
-  public void entstoere(Endpunkt endpunkt) {
-    var stoerung = stoerungen.remove(endpunkt);
-    if (stoerung != null) {
-      stoerung.ende.countDown();
-    }
-    var halt = haltepunkte.remove(endpunkt);
-    if (halt != null) {
-      halt.verwirf();
-    }
-  }
-
-  /** Ab jetzt warten alle Anfragen an den Endpunkt; zum Verzögern und zum Hängen. */
-  public Haltepunkt halteAn(Endpunkt endpunkt) {
-    var bisher = haltepunkte.remove(endpunkt);
-    if (bisher != null) {
-      bisher.verwirf();
-    }
-    var halt = new Haltepunkt(dieser -> haltepunkte.remove(endpunkt, dieser));
-    haltepunkte.put(endpunkt, halt);
-    return halt;
-  }
-
-  /** Wie {@link #halteAn} am Token-Endpunkt, aber nur für Refreshs: Logins laufen derweil weiter. */
-  public Haltepunkt halteRefreshAn() {
-    var halt = halteAn(Endpunkt.TOKEN);
-    halt.nurRefresh = true;
-    return halt;
-  }
-
-  /** Wert von {@code expires_in} in folgenden Token-Antworten, {@code null} lässt die Angabe weg. */
-  public void setzeExpiresIn(Object angabe) {
-    ausgabe.setzeExpiresIn(angabe);
+  /** Applies to access and ID token of newly issued responses; default 60 seconds. */
+  public void setAccessTokenLifetime(Duration lifetime) {
+    output.setAccessTokenLifetime(lifetime);
   }
 
   /**
-   * Für die Zeit zwischen zwei Tests: Störungen, Zähler, Codes, Tokens und Einstellungen wie nach dem Start; ein
-   * gestoppter Server läuft wieder. Port, Schlüssel, Zertifikat, Client-Geheimnis und erlaubte Rückgabeadressen bleiben,
-   * weil die Anwendung im Test mit ihnen gestartet wurde.
+   * On by default: every refresh token is valid once. Off: the token stays valid and the response to a refresh contains
+   * no new one.
+   */
+  public void setRotation(boolean a) {
+    output.setRotation(a);
+  }
+
+  /** User of the following logins; default {@code anna}. */
+  public void setUser(String id, String displayName) {
+    output.setUser(id, displayName);
+  }
+
+  /** Ends all logins, like a lock by the administration: every refresh is rejected. */
+  public void discardRefreshTokens() {
+    output.discardRefreshTokens();
+  }
+
+  /** Offered methods for client authentication; {@code null} omits the entry from the discovery. */
+  public void setProofMethod(List<String> method) {
+    proofMethod = method;
+  }
+
+  /** Subsequent ID tokens name this issuer instead of the own one. */
+  public void setIssuerInIdToken(String issuer) {
+    output.setIssuerInIdToken(issuer);
+  }
+
+  public void disrupt(Endpoint endpoint, Disruption disruption) {
+    disruptions.put(endpoint, disruption);
+  }
+
+  /** Lifts disruption and breakpoint of the endpoint; paused requests end without a response. */
+  public void clearDisruption(Endpoint endpoint) {
+    var disruption = disruptions.remove(endpoint);
+    if (disruption != null) {
+      disruption.end.countDown();
+    }
+    var stopPoint = breakpoints.remove(endpoint);
+    if (stopPoint != null) {
+      stopPoint.discardOne();
+    }
+  }
+
+  /** From now on all requests to the endpoint wait; for delaying and for hanging. */
+  public Breakpoint pause(Endpoint endpoint) {
+    var previous = breakpoints.remove(endpoint);
+    if (previous != null) {
+      previous.discardOne();
+    }
+    var stopPoint = new Breakpoint(thisOne -> breakpoints.remove(endpoint, thisOne));
+    breakpoints.put(endpoint, stopPoint);
+    return stopPoint;
+  }
+
+  /** Like {@link #pause} at the token endpoint, but for refreshes only: logins keep running meanwhile. */
+  public Breakpoint pauseRefresh() {
+    var stopPoint = pause(Endpoint.TOKEN);
+    stopPoint.refreshOnly = true;
+    return stopPoint;
+  }
+
+  /** Value of {@code expires_in} in following token responses, {@code null} omits the entry. */
+  public void setExpiresIn(Object entry) {
+    output.setExpiresIn(entry);
+  }
+
+  /**
+   * For the time between two tests: disruptions, counters, codes, tokens and settings as after startup; a stopped
+   * server runs again. Port, keys, certificate, client secret and allowed redirect addresses stay, because the
+   * application in the test was started with them.
    *
-   * <p>Wartet auf laufende Anfragen, damit sie weder Protokoll noch Zähler oder Tokens des nächsten Tests verändern.
+   * <p>Waits for running requests, so that they change neither log nor counters or tokens of the next test.
    */
-  public synchronized void zuruecksetzen() {
-    // Erst freigeben, dann warten: Angehaltene Anfragen endeten sonst nie.
-    for (var endpunkt : Endpunkt.values()) {
-      entstoere(endpunkt);
+  public synchronized void reset() {
+    // Release first, then wait: otherwise paused requests would never end.
+    for (var endpoint : Endpoint.values()) {
+      clearDisruption(endpoint);
     }
-    laufend.writeLock().lock();
+    running.writeLock().lock();
     try {
-      aufrufe.values().forEach(zaehler -> zaehler.set(0));
-      codeEinloesungen.set(0);
-      refreshAufrufe.set(0);
-      protokoll.clear();
-      ausgabe.zuruecksetzen();
-      nachweisverfahren = VERFAHREN;
+      calls.values().forEach(counter -> counter.set(0));
+      codeRedemptions.set(0);
+      refreshCalls.set(0);
+      log.clear();
+      output.reset();
+      proofMethod = METHODS;
     } finally {
-      laufend.writeLock().unlock();
+      running.writeLock().unlock();
     }
     if (server == null) {
-      starteWieder();
+      restart();
     }
   }
 
-  /** Schließt den Port; Tokens und Zähler bleiben erhalten. */
-  public synchronized void stoppe() {
+  /** Closes the port; tokens and counters are kept. */
+  public synchronized void stop() {
     if (server == null) {
       return;
     }
-    haltepunkte.values().forEach(Haltepunkt::verwirf);
-    haltepunkte.clear();
+    breakpoints.values().forEach(Breakpoint::discardOne);
+    breakpoints.clear();
     server.stop(0);
     server = null;
-    ausfuehrer.shutdownNow();
+    executor.shutdownNow();
     try {
-      if (!ausfuehrer.awaitTermination(10, TimeUnit.SECONDS)) {
-        throw new IllegalStateException("Threads des Test-Servers enden nicht");
+      if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("Threads of the test server do not end");
       }
       for (var thread : threads) {
         thread.join(Duration.ofSeconds(10));
@@ -310,344 +313,344 @@ public final class TestIdentityServer implements AutoCloseable {
     threads.removeIf(t -> !t.isAlive());
   }
 
-  public synchronized void starteWieder() {
-    if (geschlossen) {
-      throw new IllegalStateException("Der Test-Server ist geschlossen");
+  public synchronized void restart() {
+    if (closed) {
+      throw new IllegalStateException("The test server is closed");
     }
     if (server == null) {
-      oeffne(port);
+      open(port);
     }
   }
 
   @Override
   public synchronized void close() {
-    if (geschlossen) {
+    if (closed) {
       return;
     }
-    stoppe();
-    geschlossen = true;
+    stop();
+    closed = true;
     try {
-      Files.deleteIfExists(vertrauen.truststore());
-      Files.deleteIfExists(ordner);
+      Files.deleteIfExists(trust.truststore());
+      Files.deleteIfExists(directory);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
 
-  // --- Beobachtungen ------------------------------------------------------------------------------------------------
+  // --- Observations -------------------------------------------------------------------------------------------------
 
-  /** Alle eingetroffenen Anfragen, auch gestörte und noch angehaltene. */
-  public int aufrufe(Endpunkt endpunkt) {
-    return aufrufe.get(endpunkt).get();
+  /** All requests that have arrived, including disrupted and still paused ones. */
+  public int calls(Endpoint endpoint) {
+    return calls.get(endpoint).get();
   }
 
-  public int codeEinloesungen() {
-    return codeEinloesungen.get();
+  public int codeRedemptions() {
+    return codeRedemptions.get();
   }
 
-  /** Eingetroffene Anfragen mit {@code grant_type=refresh_token}, unabhängig vom Ergebnis. */
-  public int refreshAufrufe() {
-    return refreshAufrufe.get();
+  /** Arrived requests with {@code grant_type=refresh_token}, independent of the result. */
+  public int refreshCalls() {
+    return refreshCalls.get();
   }
 
-  public int widerrufAufrufe() {
-    return aufrufe(Endpunkt.WIDERRUF);
+  public int revocationCalls() {
+    return calls(Endpoint.REVOCATION);
   }
 
-  public int gueltigeRefreshTokens() {
-    return ausgabe.gueltigeRefreshTokens();
+  public int validRefreshTokens() {
+    return output.validRefreshTokens();
   }
 
-  /** Beantwortete Aufrufe in der Reihenfolge der Antworten. */
-  public List<Aufruf> protokoll() {
-    return List.copyOf(protokoll);
+  /** Answered calls in the order of the responses. */
+  public List<Call> log() {
+    return List.copyOf(log);
   }
 
   /**
-   * Client-Geheimnis und alle ausgegebenen Codes und Tokens, um Logs und Antworten danach zu durchsuchen. Nie ausgeben,
-   * auch nicht in Fehlermeldungen: nur mit {@code contains} prüfen und das Ergebnis als Wahrheitswert zusichern.
+   * Client secret and all issued codes and tokens, to search logs and responses for them. Never print them, not even in
+   * error messages: only check with {@code contains} and assert the result as a boolean.
    */
-  public List<String> geheimeWerte() {
-    var werte = new ArrayList<String>();
-    werte.add(clientGeheimnis);
-    werte.addAll(ausgabe.ausgegebeneWerte());
-    return werte;
+  public List<String> secretValues() {
+    var values = new ArrayList<String>();
+    values.add(clientSecretValue);
+    values.addAll(output.issuedValues());
+    return values;
   }
 
-  long laufendeThreads() {
+  long runningThreads() {
     return threads.stream().filter(Thread::isAlive).count();
   }
 
   // --- HTTP ---------------------------------------------------------------------------------------------------------
 
-  private synchronized int oeffne(int wunschport) {
+  private synchronized int open(int requestedPort) {
     try {
-      var neu = HttpsServer.create(new InetSocketAddress("127.0.0.1", wunschport), 0);
-      neu.setHttpsConfigurator(new HttpsConfigurator(zertifikat.serverKontext()));
-      // Ein Thread je Anfrage, damit eine hängende Anfrage die übrigen nicht blockiert.
-      ausfuehrer = Executors.newCachedThreadPool(aufgabe -> {
-        var thread = new Thread(aufgabe, "test-identity-server");
+      var renewed = HttpsServer.create(new InetSocketAddress("127.0.0.1", requestedPort), 0);
+      renewed.setHttpsConfigurator(new HttpsConfigurator(certificate.serverContext()));
+      // One thread per request, so that a hanging request does not block the others.
+      executor = Executors.newCachedThreadPool(task -> {
+        var thread = new Thread(task, "test-identity-server");
         thread.setDaemon(true);
         threads.add(thread);
         return thread;
       });
-      neu.setExecutor(ausfuehrer);
-      neu.createContext("/", this::bearbeite);
-      neu.start();
-      server = neu;
-      return neu.getAddress().getPort();
+      renewed.setExecutor(executor);
+      renewed.createContext("/", this::process);
+      renewed.start();
+      server = renewed;
+      return renewed.getAddress().getPort();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
   }
 
-  private record Antwort(int status, Map<String, String> kopf, String inhalt, String fehler) {
-    static Antwort json(int status, Map<String, ?> werte) {
-      return roh(status, JSONObjectUtils.toJSONString(werte), (String) werte.get("error"));
+  private record Response(int status, Map<String, String> headerValue, String content, String error) {
+    static Response json(int status, Map<String, ?> values) {
+      return raw(status, JSONObjectUtils.toJSONString(values), (String) values.get("error"));
     }
 
-    static Antwort roh(int status, String json, String fehler) {
-      return new Antwort(status, Map.of("Content-Type", "application/json", "Cache-Control", "no-store"), json, fehler);
+    static Response raw(int status, String json, String error) {
+      return new Response(status, Map.of("Content-Type", "application/json", "Cache-Control", "no-store"), json, error);
     }
 
-    static Antwort fehler(int status, String code) {
+    static Response error(int status, String code) {
       return json(status, Map.of("error", code));
     }
 
-    static Antwort leer(int status) {
-      return new Antwort(status, Map.of(), "", null);
+    static Response empty(int status) {
+      return new Response(status, Map.of(), "", null);
     }
   }
 
-  private record Anfrage(Endpunkt endpunkt, String methode, Map<String, String> parameter, String autorisierung) {
+  private record Request(Endpoint endpoint, String methode, Map<String, String> parameter, String authorization) {
   }
 
-  private void bearbeite(HttpExchange x) throws IOException {
-    laufend.readLock().lock();
+  private void process(HttpExchange x) throws IOException {
+    running.readLock().lock();
     try {
-      verarbeite(x);
+      handle(x);
     } finally {
-      laufend.readLock().unlock();
+      running.readLock().unlock();
     }
   }
 
-  private void verarbeite(HttpExchange x) throws IOException {
-    // Ohne Antwort geschlossen heißt für den Client: Verbindungsabbruch.
+  private void handle(HttpExchange x) throws IOException {
+    // Closed without a response means for the client: connection abort.
     try (x) {
-      var endpunkt = endpunkt(x.getRequestURI().getPath());
-      if (endpunkt == null) {
-        sende(x, Antwort.leer(404));
+      var endpoint = endpoint(x.getRequestURI().getPath());
+      if (endpoint == null) {
+        send(x, Response.empty(404));
         return;
       }
-      var roh = "POST".equals(x.getRequestMethod())
+      var raw = "POST".equals(x.getRequestMethod())
           ? new String(x.getRequestBody().readNBytes(64 * 1024), StandardCharsets.UTF_8)
           : x.getRequestURI().getRawQuery();
-      var anfrage = new Anfrage(endpunkt, x.getRequestMethod(), parameter(roh),
+      var request = new Request(endpoint, x.getRequestMethod(), parameter(raw),
           x.getRequestHeaders().getFirst("Authorization"));
-      var grantTyp = endpunkt == Endpunkt.TOKEN ? anfrage.parameter().get("grant_type") : null;
-      var nachweis = endpunkt == Endpunkt.TOKEN || endpunkt == Endpunkt.WIDERRUF ? nachweis(anfrage)
-          : Aufruf.ClientNachweis.KEINER;
-      var nummer = ausgabe.nummerVon(anfrage.parameter().getOrDefault(
-          endpunkt == Endpunkt.WIDERRUF ? "token" : "refresh_token", ""));
+      var grantType = endpoint == Endpoint.TOKEN ? request.parameter().get("grant_type") : null;
+      var proof = endpoint == Endpoint.TOKEN || endpoint == Endpoint.REVOCATION ? proof(request)
+          : Call.ClientProof.NONE_OF_THEM;
+      var number = output.numberOf(request.parameter().getOrDefault(
+          endpoint == Endpoint.REVOCATION ? "token" : "refresh_token", ""));
 
-      // Zählen vor Störung und Haltepunkt, damit auch hängende Aufrufe sichtbar sind.
-      aufrufe.get(endpunkt).incrementAndGet();
-      if ("refresh_token".equals(grantTyp)) {
-        refreshAufrufe.incrementAndGet();
-      } else if ("authorization_code".equals(grantTyp)) {
-        codeEinloesungen.incrementAndGet();
+      // Count before disruption and breakpoint, so that hanging calls are visible too.
+      calls.get(endpoint).incrementAndGet();
+      if ("refresh_token".equals(grantType)) {
+        refreshCalls.incrementAndGet();
+      } else if ("authorization_code".equals(grantType)) {
+        codeRedemptions.incrementAndGet();
       }
 
-      var nachKopf = stoerungen.get(endpunkt);
-      if (nachKopf != null && (nachKopf.art == Stoerung.Art.TROEPFELN || nachKopf.art == Stoerung.Art.ABBRUCH_NACH_KOPF)) {
-        protokoll.add(new Aufruf(endpunkt, grantTyp, nachweis, nummer, 200, null));
-        sendeUnvollstaendig(x, nachKopf);
+      var afterHeaders = disruptions.get(endpoint);
+      if (afterHeaders != null && (afterHeaders.kind == Disruption.Kind.TRICKLE || afterHeaders.kind == Disruption.Kind.ABORT_AFTER_HEADERS)) {
+        log.add(new Call(endpoint, grantType, proof, number, 200, null));
+        sendIncomplete(x, afterHeaders);
         return;
       }
 
-      Antwort antwort = null;
-      var halt = haltepunkte.get(endpunkt);
-      if (halt == null || halt.nurRefresh && !"refresh_token".equals(grantTyp) || halt.halte()) {
-        antwort = antworte(anfrage);
+      Response response = null;
+      var stopPoint = breakpoints.get(endpoint);
+      if (stopPoint == null || stopPoint.refreshOnly && !"refresh_token".equals(grantType) || stopPoint.hold()) {
+        response = respond(request);
       }
-      vorDemProtokollieren.run();
-      protokoll.add(new Aufruf(endpunkt, grantTyp, nachweis, nummer, antwort == null ? 0 : antwort.status(),
-          antwort == null ? null : antwort.fehler()));
-      if (antwort != null) {
-        sende(x, antwort);
+      beforeLogging.run();
+      log.add(new Call(endpoint, grantType, proof, number, response == null ? 0 : response.status(),
+          response == null ? null : response.error()));
+      if (response != null) {
+        send(x, response);
       }
     }
   }
 
-  /** @return {@code null} für einen Verbindungsabbruch */
-  private Antwort antworte(Anfrage anfrage) {
-    var stoerung = stoerungen.get(anfrage.endpunkt());
-    if (stoerung != null) {
-      return switch (stoerung.art) {
-        case ABBRUCH, ABBRUCH_NACH_KOPF, TROEPFELN -> null;
-        case ANTWORT -> Antwort.roh(stoerung.status, stoerung.inhalt, null);
-        case WEITERLEITUNG -> new Antwort(302, Map.of("Location", stoerung.inhalt), "", null);
-        case SERVERFEHLER -> Antwort.leer(stoerung.status);
-        case ABLEHNUNG -> anfrage.endpunkt() == Endpunkt.AUTORISIERUNG
-            ? autorisiere(anfrage.parameter(), stoerung.fehlercode)
-            : Antwort.fehler(stoerung.status, stoerung.fehlercode);
+  /** @return {@code null} for a connection abort */
+  private Response respond(Request request) {
+    var disruption = disruptions.get(request.endpoint());
+    if (disruption != null) {
+      return switch (disruption.kind) {
+        case ABORT, ABORT_AFTER_HEADERS, TRICKLE -> null;
+        case RESPONSE -> Response.raw(disruption.status, disruption.content, null);
+        case FORWARDING -> new Response(302, Map.of("Location", disruption.content), "", null);
+        case SERVER_ERROR -> Response.empty(disruption.status);
+        case REJECTION -> request.endpoint() == Endpoint.AUTHORIZATION
+            ? authorize(request.parameter(), disruption.errorCode)
+            : Response.error(disruption.status, disruption.errorCode);
       };
     }
-    var erwarteteMethode = switch (anfrage.endpunkt()) {
-      case TOKEN, WIDERRUF -> "POST";
+    var expectedMethod = switch (request.endpoint()) {
+      case TOKEN, REVOCATION -> "POST";
       default -> "GET";
     };
-    if (!erwarteteMethode.equals(anfrage.methode())) {
-      return Antwort.leer(405);
+    if (!expectedMethod.equals(request.methode())) {
+      return Response.empty(405);
     }
-    return switch (anfrage.endpunkt()) {
+    return switch (request.endpoint()) {
       case DISCOVERY -> discovery();
-      case SCHLUESSEL -> Antwort.roh(200, ausgabe.schluesselAlsJson(), null);
-      case AUTORISIERUNG -> autorisiere(anfrage.parameter(), null);
-      case TOKEN -> token(anfrage);
-      case WIDERRUF -> widerruf(anfrage);
-      case ABMELDUNG -> Antwort.leer(200);
+      case KEY -> Response.raw(200, output.keysAsJson(), null);
+      case AUTHORIZATION -> authorize(request.parameter(), null);
+      case TOKEN -> token(request);
+      case REVOCATION -> revocation(request);
+      case LOGOUT -> Response.empty(200);
     };
   }
 
-  private Antwort discovery() {
-    var werte = new HashMap<String, Object>();
-    werte.put("issuer", issuer());
-    werte.put("authorization_endpoint", autorisierungsAdresse().toString());
-    werte.put("token_endpoint", tokenAdresse().toString());
-    werte.put("jwks_uri", jwksAdresse().toString());
-    werte.put("revocation_endpoint", widerrufAdresse().toString());
-    werte.put("end_session_endpoint", abmeldeAdresse().toString());
-    werte.put("response_types_supported", List.of("code"));
-    werte.put("grant_types_supported", List.of("authorization_code", "refresh_token"));
-    werte.put("subject_types_supported", List.of("public"));
-    werte.put("scopes_supported", List.of("openid", "profile"));
-    werte.put("id_token_signing_alg_values_supported", List.of("RS256"));
-    werte.put("code_challenge_methods_supported", List.of("S256"));
-    if (nachweisverfahren != null) {
-      werte.put("token_endpoint_auth_methods_supported", nachweisverfahren);
+  private Response discovery() {
+    var values = new HashMap<String, Object>();
+    values.put("issuer", issuer());
+    values.put("authorization_endpoint", authorizationAddress().toString());
+    values.put("token_endpoint", tokenAddress().toString());
+    values.put("jwks_uri", jwksAddress().toString());
+    values.put("revocation_endpoint", revocationAddress().toString());
+    values.put("end_session_endpoint", logoutAddress().toString());
+    values.put("response_types_supported", List.of("code"));
+    values.put("grant_types_supported", List.of("authorization_code", "refresh_token"));
+    values.put("subject_types_supported", List.of("public"));
+    values.put("scopes_supported", List.of("openid", "profile"));
+    values.put("id_token_signing_alg_values_supported", List.of("RS256"));
+    values.put("code_challenge_methods_supported", List.of("S256"));
+    if (proofMethod != null) {
+      values.put("token_endpoint_auth_methods_supported", proofMethod);
     }
-    werte.put("revocation_endpoint_auth_methods_supported", List.of("client_secret_basic", "client_secret_post"));
-    return Antwort.json(200, werte);
+    values.put("revocation_endpoint_auth_methods_supported", List.of("client_secret_basic", "client_secret_post"));
+    return Response.json(200, values);
   }
 
-  private Antwort autorisiere(Map<String, String> p, String erzwungenerFehler) {
-    var rueckadresse = p.getOrDefault("redirect_uri", "");
-    // Bei unbekanntem Client oder Ziel nie weiterleiten, sonst wäre der Server ein offener Redirector.
-    if (!CLIENT_ID.equals(p.get("client_id")) || !rueckadressen.contains(rueckadresse)) {
-      return Antwort.fehler(400, "invalid_request");
+  private Response authorize(Map<String, String> p, String forcedError) {
+    var redirectAddress = p.getOrDefault("redirect_uri", "");
+    // Never redirect for an unknown client or target, otherwise the server would be an open redirector.
+    if (!CLIENT_ID.equals(p.get("client_id")) || !redirectAddresses.contains(redirectAddress)) {
+      return Response.error(400, "invalid_request");
     }
-    var fehler = erzwungenerFehler;
-    if (fehler == null) {
+    var error = forcedError;
+    if (error == null) {
       if (!"code".equals(p.get("response_type"))) {
-        fehler = "unsupported_response_type";
+        error = "unsupported_response_type";
       } else if (!List.of(p.getOrDefault("scope", "").split(" ")).contains("openid")) {
-        fehler = "invalid_scope";
+        error = "invalid_scope";
       } else if (p.getOrDefault("state", "").isEmpty() || p.getOrDefault("nonce", "").isEmpty()
           || p.getOrDefault("code_challenge", "").isEmpty() || !"S256".equals(p.get("code_challenge_method"))) {
-        fehler = "invalid_request";
+        error = "invalid_request";
       }
     }
-    var ziel = new StringBuilder(rueckadresse).append(rueckadresse.contains("?") ? '&' : '?');
-    if (fehler == null) {
-      ziel.append("code=").append(ausgabe.neuerCode(p.get("code_challenge"), p.get("nonce"), rueckadresse));
+    var target = new StringBuilder(redirectAddress).append(redirectAddress.contains("?") ? '&' : '?');
+    if (error == null) {
+      target.append("code=").append(output.newCode(p.get("code_challenge"), p.get("nonce"), redirectAddress));
     } else {
-      ziel.append("error=").append(kodiert(fehler));
+      target.append("error=").append(encoded(error));
     }
     if (p.containsKey("state")) {
-      ziel.append("&state=").append(kodiert(p.get("state")));
+      target.append("&state=").append(encoded(p.get("state")));
     }
-    return new Antwort(302, Map.of("Location", ziel.toString(), "Cache-Control", "no-store"), "", fehler);
+    return new Response(302, Map.of("Location", target.toString(), "Cache-Control", "no-store"), "", error);
   }
 
-  private Antwort token(Anfrage anfrage) {
-    if (!clientAusgewiesen(anfrage)) {
-      return Antwort.fehler(401, "invalid_client");
+  private Response token(Request request) {
+    if (!clientAuthenticated(request)) {
+      return Response.error(401, "invalid_client");
     }
-    var p = anfrage.parameter();
-    var antwort = switch (p.getOrDefault("grant_type", "")) {
-      case "authorization_code" -> ausgabe.loeseCodeEin(p.getOrDefault("code", ""), p.get("redirect_uri"),
+    var p = request.parameter();
+    var response = switch (p.getOrDefault("grant_type", "")) {
+      case "authorization_code" -> output.redeemCode(p.getOrDefault("code", ""), p.get("redirect_uri"),
           p.getOrDefault("code_verifier", ""), issuer(), CLIENT_ID);
-      case "refresh_token" -> ausgabe.erneuere(p.getOrDefault("refresh_token", ""), issuer(), CLIENT_ID);
+      case "refresh_token" -> output.refresh(p.getOrDefault("refresh_token", ""), issuer(), CLIENT_ID);
       default -> Map.<String, Object>of("error", "unsupported_grant_type");
     };
-    if (antwort == null) {
-      return Antwort.fehler(400, "invalid_grant");
+    if (response == null) {
+      return Response.error(400, "invalid_grant");
     }
-    return Antwort.json(antwort.containsKey("error") ? 400 : 200, antwort);
+    return Response.json(response.containsKey("error") ? 400 : 200, response);
   }
 
-  /** RFC 7009: Auch ein unbekanntes Token ergibt 200. */
-  private Antwort widerruf(Anfrage anfrage) {
-    if (!clientAusgewiesen(anfrage)) {
-      return Antwort.fehler(401, "invalid_client");
+  /** RFC 7009: an unknown token also yields 200. */
+  private Response revocation(Request request) {
+    if (!clientAuthenticated(request)) {
+      return Response.error(401, "invalid_client");
     }
-    var token = anfrage.parameter().get("token");
+    var token = request.parameter().get("token");
     if (token == null) {
-      return Antwort.fehler(400, "invalid_request");
+      return Response.error(400, "invalid_request");
     }
-    ausgabe.widerrufe(token);
-    return Antwort.leer(200);
+    output.revoke(token);
+    return Response.empty(200);
   }
 
-  private static Aufruf.ClientNachweis nachweis(Anfrage anfrage) {
-    if (anfrage.autorisierung() != null && anfrage.autorisierung().startsWith("Basic ")) {
-      return Aufruf.ClientNachweis.BASIC;
+  private static Call.ClientProof proof(Request request) {
+    if (request.authorization() != null && request.authorization().startsWith("Basic ")) {
+      return Call.ClientProof.BASIC;
     }
-    return anfrage.parameter().containsKey("client_secret") ? Aufruf.ClientNachweis.FORMULAR
-        : Aufruf.ClientNachweis.KEINER;
+    return request.parameter().containsKey("client_secret") ? Call.ClientProof.FORM
+        : Call.ClientProof.NONE_OF_THEM;
   }
 
-  private boolean clientAusgewiesen(Anfrage anfrage) {
-    var p = anfrage.parameter();
-    return switch (nachweis(anfrage)) {
-      // Genau ein Verfahren je Anfrage (RFC 6749 2.3).
-      case BASIC -> !p.containsKey("client_secret") && basicStimmt(anfrage.autorisierung().substring(6));
-      case FORMULAR -> anfrage.autorisierung() == null && CLIENT_ID.equals(p.get("client_id"))
-          && geheimnisStimmt(p.get("client_secret"));
-      case KEINER -> false;
+  private boolean clientAuthenticated(Request request) {
+    var p = request.parameter();
+    return switch (proof(request)) {
+      // Exactly one method per request (RFC 6749 2.3).
+      case BASIC -> !p.containsKey("client_secret") && basicMatches(request.authorization().substring(6));
+      case FORM -> request.authorization() == null && CLIENT_ID.equals(p.get("client_id"))
+          && secretMatches(p.get("client_secret"));
+      case NONE_OF_THEM -> false;
     };
   }
 
-  private boolean basicStimmt(String kodiert) {
+  private boolean basicMatches(String encoded) {
     try {
-      var teile = new String(Base64.getDecoder().decode(kodiert), StandardCharsets.UTF_8).split(":", 2);
-      // RFC 6749 2.3.1: Kennung und Geheimnis sind vor Base64 zusätzlich wie im Formular kodiert.
-      return teile.length == 2 && CLIENT_ID.equals(URLDecoder.decode(teile[0], StandardCharsets.UTF_8))
-          && geheimnisStimmt(URLDecoder.decode(teile[1], StandardCharsets.UTF_8));
+      var parts = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8).split(":", 2);
+      // RFC 6749 2.3.1: id and secret are additionally form-encoded before Base64.
+      return parts.length == 2 && CLIENT_ID.equals(URLDecoder.decode(parts[0], StandardCharsets.UTF_8))
+          && secretMatches(URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
     } catch (IllegalArgumentException e) {
       return false;
     }
   }
 
-  private boolean geheimnisStimmt(String vorgelegt) {
-    // Vergleich in gleichbleibender Zeit, wie es ein echter Server tun muss.
-    return MessageDigest.isEqual(clientGeheimnis.getBytes(StandardCharsets.UTF_8),
-        vorgelegt.getBytes(StandardCharsets.UTF_8));
+  private boolean secretMatches(String presented) {
+    // Comparison in constant time, as a real server has to do it.
+    return MessageDigest.isEqual(clientSecretValue.getBytes(StandardCharsets.UTF_8),
+        presented.getBytes(StandardCharsets.UTF_8));
   }
 
-  private static Endpunkt endpunkt(String pfad) {
-    for (var endpunkt : Endpunkt.values()) {
-      if (pfad.equals(REALM + endpunkt.pfad)) {
-        return endpunkt;
+  private static Endpoint endpoint(String path) {
+    for (var endpoint : Endpoint.values()) {
+      if (path.equals(REALM + endpoint.path)) {
+        return endpoint;
       }
     }
     return null;
   }
 
-  // Die angekündigte Länge wird nie erreicht.
-  private static void sendeUnvollstaendig(HttpExchange x, Stoerung stoerung) throws IOException {
+  // The announced length is never reached.
+  private static void sendIncomplete(HttpExchange x, Disruption disruption) throws IOException {
     x.getResponseHeaders().set("Content-Type", "application/json");
     x.sendResponseHeaders(200, 10_000);
-    var aus = x.getResponseBody();
-    aus.write('{');
-    aus.flush();
-    if (stoerung.art == Stoerung.Art.TROEPFELN) {
+    var from = x.getResponseBody();
+    from.write('{');
+    from.flush();
+    if (disruption.kind == Disruption.Kind.TRICKLE) {
       try {
-        // Das Ende bleibt nach höchstens 20 Sekunden auch ohne Zurücksetzen erreicht.
-        for (var i = 0; i < 200 && !stoerung.ende.await(100, TimeUnit.MILLISECONDS); i++) {
-          aus.write(' ');
-          aus.flush();
+        // The end is reached after at most 20 seconds even without a reset.
+        for (var i = 0; i < 200 && !disruption.end.await(100, TimeUnit.MILLISECONDS); i++) {
+          from.write(' ');
+          from.flush();
         }
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
@@ -655,37 +658,37 @@ public final class TestIdentityServer implements AutoCloseable {
     }
   }
 
-  private static void sende(HttpExchange x, Antwort antwort) throws IOException {
-    antwort.kopf().forEach(x.getResponseHeaders()::set);
-    var daten = antwort.inhalt().getBytes(StandardCharsets.UTF_8);
-    x.sendResponseHeaders(antwort.status(), daten.length == 0 ? -1 : daten.length);
-    if (daten.length > 0) {
-      x.getResponseBody().write(daten);
+  private static void send(HttpExchange x, Response response) throws IOException {
+    response.headerValue().forEach(x.getResponseHeaders()::set);
+    var data = response.content().getBytes(StandardCharsets.UTF_8);
+    x.sendResponseHeaders(response.status(), data.length == 0 ? -1 : data.length);
+    if (data.length > 0) {
+      x.getResponseBody().write(data);
     }
   }
 
-  private static Map<String, String> parameter(String kodiert) {
-    var werte = new HashMap<String, String>();
-    if (kodiert != null) {
-      for (var paar : kodiert.split("&")) {
-        var teile = paar.split("=", 2);
+  private static Map<String, String> parameter(String encoded) {
+    var values = new HashMap<String, String>();
+    if (encoded != null) {
+      for (var pair : encoded.split("&")) {
+        var parts = pair.split("=", 2);
         try {
-          werte.put(URLDecoder.decode(teile[0], StandardCharsets.UTF_8),
-              teile.length > 1 ? URLDecoder.decode(teile[1], StandardCharsets.UTF_8) : "");
+          values.put(URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+              parts.length > 1 ? URLDecoder.decode(parts[1], StandardCharsets.UTF_8) : "");
         } catch (IllegalArgumentException e) {
-          // Kaputte Kodierung: Parameter verwerfen, ohne den Wert in eine Meldung zu übernehmen.
+          // Broken encoding: discard the parameters without taking the value into a message.
         }
       }
     }
-    return werte;
+    return values;
   }
 
-  private static String kodiert(String wert) {
-    return URLEncoder.encode(wert, StandardCharsets.UTF_8);
+  private static String encoded(String value) {
+    return URLEncoder.encode(value, StandardCharsets.UTF_8);
   }
 
-  /** 256 Bit, als Base64url. */
-  static String zufall() {
+  /** 256 bits, as Base64url. */
+  static String randomness() {
     var bytes = new byte[32];
     new SecureRandom().nextBytes(bytes);
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
