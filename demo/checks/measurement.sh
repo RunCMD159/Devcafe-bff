@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Measurement of task T-023: start time, memory and response time of the walking skeleton over real HTTPS
-# (NFR-009, NFR-010).
+# Measurement of tasks T-023 and T-035: start time, memory and response time of the demo over real HTTPS, also with a
+# refresh of the access token after its default lifetime (NFR-009, NFR-010, REQ-054). Takes a few minutes.
 #
 # Needs Docker, curl and Node, but no hosts entries, no trust on the machine and no administrator rights.
 # Own material, own Compose project name; demo/.local/material stays untouched. If a demo is already running, the
 # measurement aborts. No output names tokens, codes, cookies, passwords, machine or user names.
-#
-# Limit: there is no refresh yet (T-031). This script does NOT measure the refresh part of NFR-009.
 set -u
 umask 077
 
@@ -14,7 +12,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 DEMO=$(cd "$HERE/.." && pwd)
 SCRIPT=$DEMO/demo.sh
 HELPER=$HERE/oidc.mjs
-EXPECTED=15     # Number of checks: a measurement that was aborted must not turn green.
+EXPECTED=17     # Number of checks: a measurement that was aborted must not turn green.
 START_LIMIT=120 # seconds (NFR-009)
 RESPONSE_LIMIT=1 # second (NFR-009)
 LIMIT_MIB=4096  # NFR-010
@@ -43,9 +41,8 @@ mkdir demo/.local/pruefung-measurement || exit 1
 W=$DEMO/.local/pruefung-measurement
 export COMPOSE_PROJECT_NAME=devcafe-measurement-$$
 export DEMO_LOCAL_DIR=$W/local
-unset DEMO_START_TIMEOUT DEMO_TEST_MODE
-# Longer than the default (60 s): without refresh the token would otherwise expire during the measurement.
-export DEMO_ACCESS_TOKEN_SECONDS=300
+# The default lifetime of the access token (60 s) is part of what is checked (REQ-054).
+unset DEMO_START_TIMEOUT DEMO_TEST_MODE DEMO_ACCESS_TOKEN_SECONDS
 M=$DEMO_LOCAL_DIR/material
 P=$COMPOSE_PROJECT_NAME
 
@@ -151,6 +148,18 @@ load_orders() { # Directory: SAMPLES calls; times in $W/times, failures in $W/fa
   done
 }
 
+refreshes() { docker logs "$(docker ps -q --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=bff")" 2>&1 | grep -c 'Access token refreshed\.'; }
+# Waits until the access token of the last sign-in has expired; the next call has to renew it first.
+load_with_refresh() { # Directory of that sign-in
+  local before out
+  sleep 61
+  before=$(refreshes)
+  out=$(web -b "$1/jar" -H 'X-CSRF: 1' -o "$W/response" -w '%{http_code} %{time_total}' $APP/api/bestellungen)
+  REFRESH_MS=$(node -e 'process.stdout.write(String(Math.round(Number(process.argv[1]) * 1000)))' "${out##* }")
+  assert_equal "REQ-054: after 60 s the next call triggers exactly one refresh" "${out%% *} $(($(refreshes) - before))" "200 1"
+  assert_true "NFR-009: loading with refresh within $RESPONSE_LIMIT s" test "$REFRESH_MS" -le $((RESPONSE_LIMIT * 1000))
+}
+
 # ---------- Run ----------
 START_DURATION_MS=0
 measure() {
@@ -204,10 +213,11 @@ measure() {
   assert_equal "No service was restarted or terminated for lack of memory" \
     "$(docker inspect -f '{{.State.Health.Status}} {{.RestartCount}} {{.State.OOMKilled}}' $(ids) | sort | uniq -c | tr -s ' ' | sed 's/^ //')" \
     "4 healthy 0 false"
+  load_with_refresh "$d"
 }
 
 STARTED=$SECONDS
-IDLE="" IDLE_MIB=0 LOAD="" LOAD_MIB=0 PEAKS="" PEAK_MIB=0 SAMPLE_COUNT=0 FIRST_MS="" MEDIAN_MS="" MAX_MS=""
+IDLE="" IDLE_MIB=0 LOAD="" LOAD_MIB=0 PEAKS="" PEAK_MIB=0 SAMPLE_COUNT=0 FIRST_MS="" MEDIAN_MS="" MAX_MS="" REFRESH_MS=""
 machine
 measure
 
@@ -216,7 +226,7 @@ echo "Measured values:"
 echo "  Start until ready (demo.sh start): $((START_DURATION_MS / 1000)).$((START_DURATION_MS % 1000 / 100)) s (limit $START_LIMIT s)"
 echo "  GET /api/bestellungen, $SAMPLE_COUNT calls with a new TLS connection each: first ${FIRST_MS:--} ms," \
   "median ${MEDIAN_MS:--} ms, maximum ${MAX_MS:--} ms (limit $((RESPONSE_LIMIT * 1000)) ms)"
-echo "  NOT measured: loading with refresh (NFR-009). There is no refresh yet (T-031)."
+echo "  GET /api/bestellungen with refresh, one call: ${REFRESH_MS:--} ms (limit $((RESPONSE_LIMIT * 1000)) ms)"
 printf '  Memory when idle, total %s MiB:\n%s\n' "$IDLE_MIB" "$IDLE"
 printf '  Memory after the load, total %s MiB:\n%s\n' "$LOAD_MIB" "$LOAD"
 printf '  Peaks since the start (cgroup), sum %s MiB (limit %s MiB):\n%s' "$PEAK_MIB" "$LIMIT_MIB" "$PEAKS"

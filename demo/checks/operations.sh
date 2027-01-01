@@ -314,7 +314,7 @@ first_start() {
   assert_equal "REQ-050: one command starts and reports readiness" "$code" 0
   if [ "$code" -ne 0 ]; then echo "$out" | tail -n 40 | sed 's/^/    /'; return 1; fi
   assert_contains "REQ-050: readiness is reported" "$out" "Bereit nach"
-  assert_contains "REQ-050: names what is still missing" "$out" "T-022"
+  assert_contains "REQ-050: names the address of the application" "$out" "Anwendung: https://app.example.com"
   assert_true "REQ-050: ready within 120 s (NFR-009)" test "$START_DURATION" -le 120
   assert_no_text "NFR-012: output of start without client secret" "$out" "$CLIENT_SECRET"
   assert_no_text "NFR-012: output of start without admin password" "$out" "$ADMIN_PASSWORD"
@@ -408,7 +408,7 @@ memory() {
 gateway() {
   local headers p out
   headers=$(web -D - -o /dev/null "https://app.example.com/")
-  assert_contains "NFR-014: app.example.com delivers the test page" "$headers" " 200"
+  assert_contains "NFR-014: app.example.com delivers the client" "$headers" " 200"
   for p in "Strict-Transport-Security:" "X-Content-Type-Options: nosniff" "Referrer-Policy:" "Content-Security-Policy: default-src 'none'" "Cache-Control: no-store"; do
     assert_contains "NFR-014: app.example.com sends ${p%%:*}" "$headers" "$p"
   done

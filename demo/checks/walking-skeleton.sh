@@ -17,7 +17,7 @@ SCRIPT=$DEMO/demo.sh
 HELPER=$HERE/oidc.mjs
 NGINX=nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 IMAGES="devcafe-demo/keycloak:local devcafe-demo/gateway:local devcafe-demo/bff:local devcafe-demo/order-api:local"
-EXPECTED=113 # Number of checks: a group that was aborted must not turn green.
+EXPECTED=121 # Number of checks: a group that was aborted must not turn green.
 ISSUER=https://login.example.com/realms/devcafe
 OIDC=$ISSUER/protocol/openid-connect
 APP=https://app.example.com
@@ -156,21 +156,26 @@ hardening() {
   done
 }
 
-# ---------- Gateway: test page and allow list ----------
+# ---------- Gateway: client and allow list ----------
 gateway() {
-  local k p open_paths=""
+  local k p open_paths="" script style
   k=$W/page.headers
-  assert_equal "REQ-050: test page under /" "$(web -D "$k" -o "$W/page.html" -w '%{http_code} %{content_type}' $APP/)" "200 text/html; charset=utf-8"
-  assert_contains "NFR-015: test page with strict CSP" "$(header_value "$k" content-security-policy)" "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+  assert_equal "REQ-050: client under /" "$(web -D "$k" -o "$W/page.html" -w '%{http_code} %{content_type}' $APP/)" "200 text/html; charset=utf-8"
+  assert_contains "NFR-015: client with strict CSP" "$(header_value "$k" content-security-policy)" "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'"
   assert_no_text "NFR-015: CSP without unsafe-inline and unsafe-eval" "$(header_value "$k" content-security-policy)" "unsafe"
   assert_false "NFR-015: no script and no style inside the page" grep -qE '<script[^>]*>[^<]|<style|style=| on[a-z]+=' "$W/page.html"
-  assert_equal "REQ-050: script of the test page" "$(web -o /dev/null -w '%{http_code} %{content_type}' $APP/app.js)" "200 text/javascript"
-  for p in /internal/ready /actuator /actuator/health /login /oauth2/authorization/keycloak /logout /api /bff /index.html /error \
+  assert_false "NFR-015: the client loads no external resource" grep -qiE '(src|href)=.?(https?:)?//' "$W/page.html"
+  script=$(sed -n 's/.*<script src="\([^"]*\.js\)".*/\1/p' "$W/page.html")
+  style=$(sed -n 's/.*<link rel="stylesheet" href="\([^"]*\.css\)".*/\1/p' "$W/page.html")
+  assert_equal "REQ-050: script of the client" "$(web -D "$W/script.headers" -o /dev/null -w '%{http_code} %{content_type}' "$APP/${script:-missing}")" "200 text/javascript"
+  assert_equal "NFR-015: the script carries the CSP exactly once" "$(grep -ci '^content-security-policy:' "$W/script.headers")" 1
+  assert_equal "REQ-050: stylesheet of the client" "$(web -o /dev/null -w '%{http_code} %{content_type}' "$APP/${style:-missing}")" "200 text/css"
+  for p in /internal/ready /actuator /actuator/health /login /oauth2/authorization/keycloak /logout /api /bff /index.html /error /app.js /main.js /3rdpartylicenses.txt \
     '/api//bestellungen' '/api/x/../bestellungen' '/api/%62estellungen' '/api/bestellungen;x=1' '/api/..%2finternal/ready' \
     '/bff/%6cogin' '/bff/../internal/ready' '/bff/login;jsessionid=1' '/api/%2e%2e/internal/ready'; do
     case "$(status "$APP$p")" in 404 | 401) ;; *) open_paths="$open_paths $p" ;; esac
   done
-  assert_equal "REQ-035: nothing but the test page, /bff/ and /api/ is reachable" "$open_paths" ""
+  assert_equal "REQ-035: nothing but the client, /bff/ and /api/ is reachable" "$open_paths" ""
   assert_equal "REQ-035: internal path results in 404" "$(status $APP/internal/ready)" 404
   assert_equal "REQ-035: encoded path results in 404" "$(status $APP/api/%62estellungen)" 404
   web -D "$k" -o /dev/null -H 'X-CSRF: 1' $APP/api/bestellungen
@@ -411,6 +416,21 @@ EOF
   docker start "$(service_id order-api)" >/dev/null
 }
 
+# ---------- Request limit of the login ----------
+# Late in the run: the limit stays used up for a while. The next group recreates the gateway and with it the counter.
+login_limit() {
+  local d=$W/limit codes
+  mkdir "$d"
+  # 60 calls one after the other on one connection, far more than the 30 that are allowed at once.
+  codes=$(web -D "$d/headers" -o /dev/null -w '%{http_code}\n' "$APP/bff/login?n=[1-60]")
+  assert_equal "NFR-014: the first login requests pass the limit" "$(head -n 20 <<<"$codes" | grep -cx 302)" 20
+  assert_true "NFR-014: excess login requests are answered with 429" grep -qx 429 <<<"$codes"
+  assert_equal "NFR-014: the limit answers nothing else" "$(grep -cvxE '302|429' <<<"$codes")" 0
+  assert_equal "NFR-015: the 429 answers carry the security headers as well" \
+    "$(grep -ci '^content-security-policy:' "$d/headers")" 60
+  assert_equal "NFR-014: the limit does not affect other paths" "$(status $APP/)" 200
+}
+
 # ---------- Counter check: truststore ----------
 # The same setup with a truststore that does not contain the certificate of the gateway: the connections have to fail
 # at the certificate verification.
@@ -452,6 +472,7 @@ if prepare && start_demo; then
   measurement
   secrets
   arrival
+  login_limit
   without_trust
 fi
 

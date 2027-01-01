@@ -1,0 +1,13 @@
+# Allow list: only what the gateway image needs. Never demo/.local, .git, node_modules or results from the machine.
+**
+!demo/gateway/nginx.conf
+!client/package.json
+!client/pnpm-lock.yaml
+!client/pnpm-workspace.yaml
+!client/.npmrc
+!client/angular.json
+!client/tsconfig.json
+!client/tsconfig.app.json
+!client/check-output.mjs
+!client/src
+client/src/**/*.spec.ts

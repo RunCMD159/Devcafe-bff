@@ -17,7 +17,7 @@ export async function submitCredentials(page) {
   await page.locator('#kc-login').click();
 }
 
-/** Login as a user does it: test page, link "Anmelden", form of Keycloak, back on the start page. */
+/** Login as a user does it: client, link "Anmelden", form of Keycloak, back on the start page. */
 export async function signIn(page) {
   await page.goto(`${APP}/`);
   await page.getByRole('link', { name: 'Anmelden' }).click();

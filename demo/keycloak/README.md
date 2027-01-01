@@ -30,4 +30,7 @@ DEMO_ACCESS_TOKEN_SECONDS=120 demo/demo.sh start
 Die Sitzung beim Identity Server gilt 10 Stunden und endet damit nie vor der Session im BFF. Jedes Refresh Token gilt
 genau einmal; wird ein altes erneut benutzt, beendet Keycloak die Sitzung.
 
+Der Schutz gegen das Durchprobieren von Passwörtern (Brute Force Detection) ist im Realm der Demo nicht eingeschaltet;
+außerhalb der Demo muss er eingeschaltet werden.
+
 Die Verwaltung (Benutzer `demo-admin`) ist nur innerhalb des Containers erreichbar.

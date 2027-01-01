@@ -76,7 +76,8 @@ test('REQ-029: no access or refresh token reaches the browser and __Host-session
   await snapshot('after login');
 
   await page.getByRole('button', { name: 'Bestellungen laden' }).click();
-  await expect(page.getByRole('status')).toContainText('B-1001');
+  await expect(page.getByRole('status')).toHaveText('Bestellungen geladen.');
+  await expect(page.getByRole('listitem').first()).toContainText('B-1001');
   await awaitRefresh(page);
   expect(await ordersStatus(page)).toBe(200);
   await snapshot('after refresh');

@@ -15,8 +15,9 @@ test('REQ-042: the second login in the same SSO session replaces the first, and 
 
   const second = await context.newPage();
   await second.goto(`${APP}/`);
-  const startPage = await backOnStartPage(second, `${APP}/bff/callback?`,
-    () => second.getByRole('link', { name: 'Anmelden' }).click());
+  // The client knows that the browser is signed in and offers no login: a second login is only a direct call.
+  await expect(second.getByRole('button', { name: 'Abmelden' })).toBeVisible();
+  const startPage = await backOnStartPage(second, `${APP}/bff/callback?`, () => second.goto(`${APP}/bff/login`));
   // Keycloak redirected straight to the callback, without a form: it used its SSO session.
   expect(Boolean(startPage.redirectedFrom()?.redirectedFrom()?.url().startsWith(`${ISSUER}/protocol/openid-connect/auth?`)),
     'no form of Keycloak').toBe(true);

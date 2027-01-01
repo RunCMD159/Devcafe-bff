@@ -520,7 +520,8 @@ build_image() {
 
 build_services() {
   local output
-  if ! output=$(dc build 2>&1); then
+  # The gateway builds the Angular client: on its own after the others, so that a machine with 8 GB is enough.
+  if ! output=$({ dc build keycloak bff order-api && dc build gateway; } 2>&1); then
     printf '%s\n' "$output" | tail -n 20 >&2
     cause "Die Images der Dienste ließen sich nicht bauen." \
       "Meldung oben prüfen. Beim ersten Mal braucht setup eine Internetverbindung."
@@ -784,7 +785,7 @@ outdated_services() {
 
 show_ready() {
   echo "  Identity Server: https://login.example.com/realms/devcafe (Benutzer siehe demo/keycloak/README.md)"
-  echo "  https://app.example.com zeigt die vorläufige Testseite aus T-022; Library und Client folgen."
+  echo "  Anwendung: https://app.example.com"
   echo "  Beenden mit: demo/demo.sh stop"
 }
 

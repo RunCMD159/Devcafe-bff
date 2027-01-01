@@ -41,7 +41,10 @@ x-ready: &ready
 services:
   gateway:
     <<: *hardening
-    build: ./gateway
+    # Contains the built Angular client, therefore the root of the repository as context.
+    build:
+      context: ..
+      dockerfile: demo/gateway/Dockerfile
     image: devcafe-demo/gateway:local
     pull_policy: never
     depends_on:

@@ -44,5 +44,6 @@ test('REQ-025 REQ-026: Chrome sends __Host-login to the callback, login ends on 
   const apiRequest = page.waitForRequest(`${APP}/api/bestellungen`);
   await page.getByRole('button', { name: 'Bestellungen laden' }).click();
   expect((await apiRequest).headers()['x-csrf']).toBe('1');
-  await expect(page.getByRole('status')).toContainText('B-1001');
+  await expect(page.getByRole('status')).toHaveText('Bestellungen geladen.');
+  await expect(page.getByRole('listitem').first()).toContainText('B-1001');
 });
