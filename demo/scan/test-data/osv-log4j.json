@@ -2,7 +2,7 @@
  "results": [
   {
    "source": {
-    "path": "/eingang/bom.json",
+    "path": "/input/bom.json",
     "type": "sbom"
    },
    "packages": [

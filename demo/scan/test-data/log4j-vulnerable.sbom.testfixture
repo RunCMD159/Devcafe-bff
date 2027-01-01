@@ -2,7 +2,7 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
   "version": 1,
-  "metadata": { "properties": [{ "name": "devcafe:testfixture", "value": "ABSICHTLICH VERWUNDBAR - nur für den Selbsttest (NFR-017), nie Teil eines Builds" }] },
+  "metadata": { "properties": [{ "name": "devcafe:testfixture", "value": "DELIBERATELY VULNERABLE - only for the self test (NFR-017), never part of a build" }] },
   "components": [
     {
       "type": "library",

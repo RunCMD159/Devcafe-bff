@@ -2,7 +2,7 @@
  "results": [
   {
    "source": {
-    "path": "/eingang/image.tar",
+    "path": "/input/image.tar",
     "type": "os"
    },
    "packages": [

@@ -1,11 +1,11 @@
-// Red-Hat-Regel: ein Fund blockiert nur, wenn es für die installierte EL-Version einen neueren Fix gibt.
+// Red Hat rule: a finding only blocks if there is a newer fix for the installed EL version.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { befunde, bewerte } from '../auswertung.mjs';
-import { vergleicheRpm } from '../rpm.mjs';
+import { findings, rate } from '../evaluation.mjs';
+import { compareRpm } from '../rpm.mjs';
 
-const bericht = (version, behoben, { name = 'glibc', ecosystem = 'Red Hat' } = {}) => ({
+const report = (version, fixedIn, { name = 'glibc', ecosystem = 'Red Hat' } = {}) => ({
   results: [{
     source: { path: 'x', type: 'os' },
     packages: [{
@@ -13,7 +13,7 @@ const bericht = (version, behoben, { name = 'glibc', ecosystem = 'Red Hat' } = {
       groups: [{ ids: ['RHSA-1'], max_severity: '8.1' }],
       vulnerabilities: [{
         id: 'RHSA-1',
-        affected: behoben.map((fixed) => ({
+        affected: fixedIn.map((fixed) => ({
           package: { name, ecosystem: ecosystem === 'Red Hat' ? 'Red Hat:enterprise_linux:9::baseos' : ecosystem },
           ranges: [{ type: 'ECOSYSTEM', events: fixed === null ? [{ introduced: '0' }] : [{ introduced: '0' }, { fixed }] }],
         })),
@@ -21,69 +21,69 @@ const bericht = (version, behoben, { name = 'glibc', ecosystem = 'Red Hat' } = {
     }],
   }],
 });
-function einordnung(...args) {
-  const e = bewerte(befunde(bericht(...args), 'q'), []);
-  if (e.blockierend.length) return 'blockiert';
-  return e.andereRedHat.length ? 'andere' : 'niedrig';
+function classify(...args) {
+  const e = rate(findings(report(...args), 'q'), []);
+  if (e.blocking.length) return 'blocked';
+  return e.otherRedHat.length ? 'other' : 'low';
 }
 
-test('NFR-017: neuerer Fix derselben EL-Version blockiert', () => {
-  assert.equal(einordnung('2.34-290.el9_9.2', ['0:2.34-290.el9_9.3']), 'blockiert');
-  assert.equal(einordnung('3.124.0-7.el9_8', ['0:3.124.0-8.el9_8'], { name: 'nss' }), 'blockiert');
-  assert.equal(einordnung('3.124.0-7.el9_8', ['0:3.124.0-8.el10_2', '0:3.124.0-8.el9_8'], { name: 'nss' }), 'blockiert');
+test('NFR-017: a newer fix of the same EL version blocks', () => {
+  assert.equal(classify('2.34-290.el9_9.2', ['0:2.34-290.el9_9.3']), 'blocked');
+  assert.equal(classify('3.124.0-7.el9_8', ['0:3.124.0-8.el9_8'], { name: 'nss' }), 'blocked');
+  assert.equal(classify('3.124.0-7.el9_8', ['0:3.124.0-8.el10_2', '0:3.124.0-8.el9_8'], { name: 'nss' }), 'blocked');
 });
 
-test('NFR-017: Fix nur in einem anderen Red-Hat-Stand wird gelistet statt blockiert', () => {
-  assert.equal(einordnung('2.34-290.el9_9.3', ['0:2.39-147.el10_3.3']), 'andere');
-  assert.equal(einordnung('2.34-290.el9_9.3', ['0:2.28-251.el8_10', '0:2.42-11.1.hum1']), 'andere');
-  assert.equal(einordnung('1:21.0.13.1.2-1.2.el9', ['1:21.0.13.1.2-1.2.el10'], { name: 'java-21-openjdk-headless' }), 'andere');
+test('NFR-017: a fix only in another Red Hat stream is listed instead of blocking', () => {
+  assert.equal(classify('2.34-290.el9_9.3', ['0:2.39-147.el10_3.3']), 'other');
+  assert.equal(classify('2.34-290.el9_9.3', ['0:2.28-251.el8_10', '0:2.42-11.1.hum1']), 'other');
+  assert.equal(classify('1:21.0.13.1.2-1.2.el9', ['1:21.0.13.1.2-1.2.el10'], { name: 'java-21-openjdk-headless' }), 'other');
 });
 
-test('NFR-017: Fix derselben EL-Version, der nicht neuer ist, blockiert nicht', () => {
-  assert.equal(einordnung('2.34-290.el9_9.3', ['0:2.34-290.el9_9.3', '0:2.39-147.el10_3']), 'andere');
-  assert.equal(einordnung('2.34-290.el9_9.3', ['0:2.34-290.el9_8.9']), 'andere');
+test('NFR-017: a fix of the same EL version that is not newer does not block', () => {
+  assert.equal(classify('2.34-290.el9_9.3', ['0:2.34-290.el9_9.3', '0:2.39-147.el10_3']), 'other');
+  assert.equal(classify('2.34-290.el9_9.3', ['0:2.34-290.el9_8.9']), 'other');
 });
 
-test('NFR-017: unklare Red-Hat-Angaben blockieren', () => {
-  assert.equal(einordnung('2.34-290', ['0:2.39-147.el10_3']), 'blockiert', 'installiert ohne el');
-  assert.equal(einordnung('2.34-290.el9', []), 'blockiert', 'keine Fix-Version');
-  assert.equal(einordnung('2.34-290.el9', ['0:2.39-147.el10_3', null]), 'blockiert', 'ein Stand ohne Fix');
-  assert.equal(einordnung('2.34-290.el9', ['0:2.39-147']), 'blockiert', 'Fix ohne Stand');
-  assert.equal(einordnung('2.34-290.el9', ['unsinn']), 'blockiert');
-  assert.equal(einordnung('unsinn.el9', ['0:2.39-147.el10_3']), 'blockiert');
+test('NFR-017: unclear Red Hat information blocks', () => {
+  assert.equal(classify('2.34-290', ['0:2.39-147.el10_3']), 'blocked', 'installed without el');
+  assert.equal(classify('2.34-290.el9', []), 'blocked', 'no fix version');
+  assert.equal(classify('2.34-290.el9', ['0:2.39-147.el10_3', null]), 'blocked', 'one stream without fix');
+  assert.equal(classify('2.34-290.el9', ['0:2.39-147']), 'blocked', 'fix without stream');
+  assert.equal(classify('2.34-290.el9', ['nonsense']), 'blocked');
+  assert.equal(classify('nonsense.el9', ['0:2.39-147.el10_3']), 'blocked');
 });
 
-test('NFR-017: die Regel gilt nur für Red Hat', () => {
-  assert.equal(einordnung('2.34-290.el9_9.3', ['0:2.39-147.el10_3'], { ecosystem: 'AlmaLinux:9' }), 'blockiert');
+test('NFR-017: the rule only applies to Red Hat', () => {
+  assert.equal(classify('2.34-290.el9_9.3', ['0:2.39-147.el10_3'], { ecosystem: 'AlmaLinux:9' }), 'blocked');
 });
 
-test('NFR-017: aufgezeichnete Funde aus dem Keycloak-Image', () => {
-  const roh = JSON.parse(readFileSync(new URL('../testdaten/osv-keycloak-redhat.json', import.meta.url)));
-  const e = bewerte(befunde(roh, 'kc'), []);
-  const kurz = (liste) => liste.map((b) => `${b.paket} ${b.ids[0]}`).sort();
-  assert.deepEqual(kurz(e.blockierend), ['nss RHSA-2026:121541']);
-  assert.deepEqual(kurz(e.andereRedHat), [
+test('NFR-017: recorded findings from the Keycloak image', () => {
+  const raw = JSON.parse(readFileSync(new URL('../test-data/osv-keycloak-redhat.json', import.meta.url)));
+  const e = rate(findings(raw, 'kc'), []);
+  const short = (list) => list.map((b) => `${b.package} ${b.ids[0]}`).sort();
+  assert.deepEqual(short(e.blocking), ['nss RHSA-2026:121541']);
+  assert.deepEqual(short(e.otherRedHat), [
     'glibc RHSA-2026:116484', 'glibc RHSA-2026:7316',
     'java-21-openjdk-headless RHSA-2026:100568', 'nss RHSA-2026:121554',
   ]);
-  assert.ok(e.blockierend[0].behoben.includes('0:3.124.0-8.el9_8'));
+  assert.ok(e.blocking[0].fixed.includes('0:3.124.0-8.el9_8'));
 });
 
-test('NFR-017: RPM-Versionsvergleich', () => {
-  for (const [a, b, soll] of [
+test('NFR-017: RPM version comparison', () => {
+  for (const [a, b, expected] of [
     ['2.34-290.el9_9.2', '2.34-290.el9_9.3', -1], ['2.34-290.el9_9.10', '2.34-290.el9_9.9', 1],
     ['0:1.0-1.el9', '1.0-1.el9', 0], ['1:1.0-1.el9', '2.0-1.el9', 1], ['10.40-7', '9.99-7', 1],
     ['1.0010-1', '1.10-1', 0], ['1.0a-1', '1.0-1', 1], ['1.0~rc1-1', '1.0-1', -1],
     ['1.0^git1-1', '1.0-1', 1], ['1.0^git1-1', '1.0.1-1', -1], ['1.a-1', '1.1-1', -1], ['2.0-1', '2.0.1-1', -1],
   ]) {
-    assert.equal(vergleicheRpm(a, b), soll, `${a} gegen ${b}`);
-    assert.equal(vergleicheRpm(b, a), soll ? -soll : 0, `${b} gegen ${a}`);
+    assert.equal(compareRpm(a, b), expected, `${a} against ${b}`);
+    assert.equal(compareRpm(b, a), expected ? -expected : 0, `${b} against ${a}`);
   }
-  assert.equal(vergleicheRpm('unsinn', '1-1'), null);
+  assert.equal(compareRpm('nonsense', '1-1'), null);
 });
 
-test('NFR-017: Funde nur im Basis-Image sind Information, Funde im fertigen Image blockieren', async () => {
-  const { nurImBasisImage } = await import('../auswertung.mjs');
-  const b = (paket, quelle) => ({ paket, version: '1', ids: ['X'], quelle });
-  assert.deepEqual(nurImBasisImage([b('weg', 'basis'), b('bleibt', 'basis')], [b('bleibt', 'final')]), [b('weg', 'basis')]);
+test('NFR-017: findings only in the base image are information, findings in the final image block', async () => {
+  const { onlyInBaseImage } = await import('../evaluation.mjs');
+  const b = (pkg, source) => ({ package: pkg, version: '1', ids: ['X'], source });
+  assert.deepEqual(onlyInBaseImage([b('gone', 'base'), b('stays', 'base')], [b('stays', 'final')]), [b('gone', 'base')]);
 });
