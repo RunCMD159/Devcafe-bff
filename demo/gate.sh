@@ -75,7 +75,7 @@ for part in java client scan e2e; do
   fi
   printf '\n== %s\n' "$part"
   started=$SECONDS
-  if "starte_$part"; then
+  if "run_$part"; then
     record "$part" "passed" "$((SECONDS - started))s"
   else
     record "$part" "FAILED" "$((SECONDS - started))s"
