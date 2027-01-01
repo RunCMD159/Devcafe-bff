@@ -40,6 +40,8 @@ final class TokenIssuer {
   private final List<String> issued = new ArrayList<>();
   private Duration accessLifetime;
   private boolean rotation;
+  private boolean singleSignOn;
+  private LoginSetup latest;
   private String user;
   private String displayName;
   private String issuerInIdToken;
@@ -108,6 +110,8 @@ final class TokenIssuer {
     issued.clear();
     accessLifetime = Duration.ofSeconds(60);
     rotation = true;
+    singleSignOn = false;
+    latest = null;
     user = "anna";
     displayName = "Anna Beispiel";
     issuerInIdToken = null;
@@ -137,6 +141,10 @@ final class TokenIssuer {
     rotation = a;
   }
 
+  synchronized void setSingleSignOn(boolean on) {
+    singleSignOn = on;
+  }
+
   synchronized void setUser(String id, String name) {
     user = id;
     displayName = name;
@@ -145,7 +153,10 @@ final class TokenIssuer {
   synchronized String newCode(String challenge, String nonce, String redirectAddress) {
     var now = clock.instant();
     var code = TestIdentityServer.randomness();
-    codes.put(code, new Code(challenge, nonce, redirectAddress, new LoginSetup(user, displayName, now),
+    if (!singleSignOn || latest == null || latest.ended || !latest.user.equals(user)) {
+      latest = new LoginSetup(user, displayName, now);
+    }
+    codes.put(code, new Code(challenge, nonce, redirectAddress, latest,
         now.plus(CODE_LIFETIME)));
     issued.add(code);
     return code;
