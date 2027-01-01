@@ -108,13 +108,13 @@ Am 2026-12-30 in Maven Central, npm und den Container-Registries geprüft. Alle 
 
 | Container-Image | Version | Zweck |
 |---|---|---|
-| `quay.io/keycloak/keycloak` | 26.8.3 | Identity Server; 26.8.4 ist noch keine 7 Tage alt |
+| `quay.io/keycloak/keycloak` | 26.8.4-2 | Identity Server; ersetzt 26.8.3 und 26.8.4-1 wegen Schwachstellen in glibc, sqlite und nss/nspr |
 | `nginx` | 1.30.9-alpine | Eingang |
 | `eclipse-temurin` | 25, Alpine | Bauen und Laufzeit der Java-Dienste |
 | `node` | 24.24.0-alpine | Bauen des Clients |
-| `ghcr.io/google/osv-scanner` | 2.8.0 | Schwachstellen-Scan |
+| `ghcr.io/google/osv-scanner` | v2.8.0 | Schwachstellen-Scan |
 
-Images werden beim Anlegen auf ihren Digest fixiert. Für AMD64 und ARM64 bestätigt sind Keycloak und Temurin; nginx und Node sind es für ihre allgemeinen Tags, für die festen Versionen prüft das der Durchstich. Das Image des Scanners und dessen Herausgeber werden vor der ersten Nutzung geprüft. Die pnpm-Regeln aus `tools/presentation` gelten unverändert auch für `client/` und `demo/e2e/`.
+Images werden beim Anlegen auf ihren Digest fixiert. Der Schwachstellen-Scan bewertet die fertigen Images, also das, was läuft. Funde, die nur im Basis-Image oder in einer Bau-Stufe stecken, zeigt er an, ohne abzubrechen. Korrigierte Alpine-Pakete spielen die eigenen Dockerfiles mit fester Version ein. Bei Red Hat zählen nur Korrekturen für die Hauptversion des Images; Meldungen zu anderen Versionen listet der Scan getrennt auf. Für AMD64 und ARM64 bestätigt sind Keycloak und Temurin; nginx und Node sind es für ihre allgemeinen Tags, für die festen Versionen prüft das der Durchstich. Das Image des Scanners und dessen Herausgeber werden vor der ersten Nutzung geprüft. Die pnpm-Regeln aus `tools/presentation` gelten unverändert auch für `client/` und `demo/e2e/`.
 
 ## Threat model (lightweight)
 | Asset | Threat (STRIDE) | Mitigation | REQ/NFR |

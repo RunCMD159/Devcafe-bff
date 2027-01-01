@@ -1,0 +1,15 @@
+# Schutz vor Supply-Chain-Angriffen (NFR-002). Nicht lockern, damit eine Installation durchläuft: erst nachfragen.
+minimumReleaseAge: 10080       # Minuten (7 Tage): frisch veröffentlichte Schadversionen fallen meist vorher auf
+minimumReleaseAgeStrict: true  # ohne passende alte Version abbrechen statt ausweichen
+strictDepBuilds: true          # ungeprüfte Installationsskripte brechen ab
+trustPolicy: no-downgrade      # keine Version, die ihren Herkunftsnachweis verloren hat
+blockExoticSubdeps: true       # keine transitiven Pakete aus Git oder Tarballs
+ignoreScripts: true
+engineStrict: true
+saveExact: true
+# Pakete mit Installationsskript einzeln entscheiden. Jedes `true` braucht eine Begründung.
+allowBuilds:
+  esbuild: false            # Binärdatei kommt als eigenes Plattform-Paket, das Skript prüft sie nur
+  lmdb: false               # fertige Binärdateien als Plattform-Paket, kein Übersetzen nötig
+  msgpackr-extract: false   # fertige Binärdateien als Plattform-Paket, nur optionale Beschleunigung
+  '@parcel/watcher': false  # fertige Binärdateien als Plattform-Paket; das Skript würde aus Quellen bauen

@@ -1,0 +1,55 @@
+<header>
+  <h1 tabindex="-1">DevCafe Demo</h1>
+</header>
+<main>
+  @let stand = sitzung();
+  @switch (stand.art) {
+    @case ('pruefen') {
+      <p>Anmeldestatus wird geprüft …</p>
+    }
+    @case ('abgemeldet') {
+      <!-- Ein Link, kein Aufruf im Hintergrund: Der Login ist eine Navigation und startet nur auf Wunsch. -->
+      <p><a class="aktion" href="/bff/login">Anmelden</a></p>
+    }
+    @case ('angemeldet') {
+      <p>Angemeldet als <strong>{{ stand.name }}</strong></p>
+      <div class="aktionen">
+        <!-- aria-disabled statt disabled, damit der Fokus beim Warten auf dem Knopf bleibt. -->
+        <button type="button" class="aktion" [attr.aria-disabled]="beschaeftigt()" (click)="laden()">
+          Bestellungen laden
+        </button>
+        <button type="button" class="aktion" [attr.aria-disabled]="beschaeftigt()" (click)="abmelden()">
+          Abmelden
+        </button>
+      </div>
+    }
+  }
+
+  <!--
+    Die einzige Live-Region, immer im Dokument, damit Screenreader Änderungen ankündigen. Auch Fehler folgen
+    auf eine eigene Aktion: „status“ genügt, ein zusätzliches „alert“ spräche sie doppelt aus.
+  -->
+  <p role="status">{{ meldung() }}</p>
+
+  @if (stand.art === 'unbekannt') {
+    <p>
+      <button type="button" class="aktion" [attr.aria-disabled]="beschaeftigt()" (click)="erneutPruefen()">
+        Erneut versuchen
+      </button>
+    </p>
+  }
+
+  @if (bestellungen()?.length) {
+    <section aria-labelledby="bestellungen-titel">
+      <h2 id="bestellungen-titel">Bestellungen</h2>
+      <ul>
+        @for (bestellung of bestellungen(); track bestellung.nummer) {
+          <li>
+            <strong>{{ bestellung.nummer }}</strong>
+            <span>{{ bestellung.menge }} × {{ bestellung.artikel }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</main>
