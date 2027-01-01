@@ -46,7 +46,7 @@ tasks:
     gate: "demo/gate.sh"
     notes: >-
       Teile einzeln aufrufbar: java, client, scan, e2e; ohne Angabe java, client und scan. Noch fehlende Teile melden sich deutlich
-      als "nicht vorhanden", nie als bestanden. Scan: osv-scanner v2.8.0 auf SBOMs, Lockfiles und Images, Gitleaks wie in
+      als "not present", nie als bestanden. Scan: osv-scanner v2.8.0 auf SBOMs, Lockfiles und Images, Gitleaks wie in
       tools/presentation; Abbruch ab Stufe "hoch". Ausnahmen nur in einer Datei mit Begründung und Ablaufdatum; abgelaufene
       schlagen fehl. Negativtest mit einer bekannt verwundbaren SBOM. Vorher Herausgeber und Digest des Scanner-Images prüfen
       und Freigabe für den Download einholen. Der Scanner sendet Paketnamen und Versionen an osv.dev.
@@ -56,10 +56,10 @@ tasks:
     title: Lokales Zertifikat und Prüfung der Voraussetzungen umsetzen
     req: [REQ-051, NFR-012, NFR-013]
     depends_on: [T-019]
-    owns: ["demo/demo.sh", "demo/certificate/**", "demo/pruefungen/**"]
+    owns: ["demo/demo.sh", "demo/certificate/**", "demo/checks/**"]
     model_hint: sonnet
     status: done
-    gate: "demo/pruefungen/setup.sh"
+    gate: "demo/checks/setup.sh"
     notes: >-
       demo.sh setup erzeugt in einem Container nach demo/.local/: Zertifizierungsstelle mit kritischen Name Constraints nur für die
       Demo-Hostnamen, Serverzertifikat (höchstens 90 Tage), Truststore für Java, Client-Secret, Admin-Passwort. Schlüssel der
@@ -72,10 +72,10 @@ tasks:
     title: Keycloak und HTTPS-Eingang mit Docker Compose starten
     req: [REQ-050, REQ-054, NFR-010, NFR-014, NFR-017]
     depends_on: [T-020]
-    owns: ["demo/compose.yaml", "demo/images/**", "demo/keycloak/**", "demo/gateway/**", "demo/demo.sh", "demo/pruefungen/**"]
+    owns: ["demo/compose.yaml", "demo/images/**", "demo/keycloak/**", "demo/gateway/**", "demo/demo.sh", "demo/checks/**"]
     model_hint: sonnet
     status: done
-    gate: "demo/pruefungen/betrieb.sh"
+    gate: "demo/checks/operations.sh"
     notes: >-
       Images mit Digest, für AMD64 und ARM64 prüfen (nginx 1.30.9-alpine, node 24.24.0-alpine). Keycloak 26.8.4-2 als optimiertes
       Image, Realm-Import mit Platzhaltern für Secret und Laufzeit (Standard 60 s), ohne Volume. Session und Refresh Token
@@ -89,10 +89,10 @@ tasks:
     title: Login und einen API-Aufruf durchgängig zum Laufen bringen
     req: [REQ-025, REQ-032, REQ-037]
     depends_on: [T-021]
-    owns: ["bff/**", "order-api/**", "demo/compose.yaml", "demo/images/**", "demo/gateway/**", "demo/pruefungen/**"]
+    owns: ["bff/**", "order-api/**", "demo/compose.yaml", "demo/images/**", "demo/gateway/**", "demo/checks/**"]
     model_hint: sonnet
     status: done
-    gate: "./mvnw -B -pl bff,order-api -am verify && demo/pruefungen/durchstich.sh"
+    gate: "./mvnw -B -pl bff,order-api -am verify && demo/checks/walking-skeleton.sh"
     notes: >-
       Bewusst klein: Bordmittel von Spring Security im BFF, eine feste Route, schlichte Testseite statt Angular. Zeigen, dass der
       Aussteller über denselben Namen in Browser und Containern stimmt, der Truststore greift und das Login-Cookie mit
@@ -103,10 +103,10 @@ tasks:
     title: Durchstich messen und Anleitung für den Test auf allen Plattformen schreiben
     req: [REQ-049, REQ-052, NFR-009, NFR-010, NFR-011]
     depends_on: [T-022]
-    owns: ["demo/README.md", "demo/pruefungen/**", "specs/002-demoprojekte/abnahme.md"]
+    owns: ["demo/README.md", "demo/checks/**", "specs/002-demoprojekte/abnahme.md"]
     model_hint: sonnet
     status: done
-    gate: "demo/pruefungen/messung.sh"
+    gate: "demo/checks/measurement.sh"
     notes: >-
       Startzeit und Speicher auf dem Entwicklungsrechner messen und eintragen. Anleitung für Einrichtung und Rückbau je Plattform,
       auch für Browser mit eigenem Zertifikatsspeicher; Zweck jedes Schritts mit Administratorrechten nennen.
@@ -279,10 +279,10 @@ tasks:
     title: Vollständiges Demosystem mit einem Befehl starten
     req: [REQ-050, REQ-051, REQ-054, NFR-009, NFR-010, NFR-014, NFR-015]
     depends_on: [T-034, T-029]
-    owns: ["demo/compose.yaml", "demo/images/**", "demo/gateway/**", "demo/keycloak/**", "demo/demo.sh", "demo/pruefungen/**"]
+    owns: ["demo/compose.yaml", "demo/images/**", "demo/gateway/**", "demo/keycloak/**", "demo/demo.sh", "demo/checks/**"]
     model_hint: sonnet
     status: todo
-    gate: "demo/pruefungen/betrieb.sh"
+    gate: "demo/checks/operations.sh"
     notes: >-
       Client in den Eingang aufnehmen, Testseite aus T-022 entfernen. CSP ohne unsafe-inline und unsafe-eval für Skripte, keine
       fremden Frames. Prüfen: Start ohne Netzwerk, Ausgangszustand nach Neustart, jede fehlende Voraussetzung einzeln, nur lokale
@@ -311,7 +311,7 @@ tasks:
     owns: ["demo/README.md", "specs/002-demoprojekte/abnahme.md"]
     model_hint: sonnet
     status: todo
-    gate: "demo/pruefungen/setup.sh"
+    gate: "demo/checks/setup.sh"
     notes: >-
       Anleitung an den endgültigen Stand anpassen, Fehlersuche ergänzen. Liste der sicherheitsrelevanten Codestellen mit
       vorhandenem oder fehlendem Kommentar für das Review; fehlende melden. Abnahme je Plattform mit Chrome, Edge und Firefox.

@@ -10,7 +10,7 @@
 
 ## Maschinelle Vorprüfung (T-023)
 
-Am 2026-12-30 mit `demo/pruefungen/messung.sh` ausgeführt, zweimal mit je 15 von 15 Prüfungen bestanden. Rechner: x86_64, 4 CPU-Kerne, 8 GB Arbeitsspeicher, Linux Mint 22.3, Docker Engine 29.10.2. Sie ersetzt keine Abnahme.
+Am 2026-12-30 mit `demo/checks/measurement.sh` ausgeführt, zweimal mit je 15 von 15 Prüfungen bestanden. Rechner: x86_64, 4 CPU-Kerne, 8 GB Arbeitsspeicher, Linux Mint 22.3, Docker Engine 29.10.2. Sie ersetzt keine Abnahme.
 
 | Punkt | Lauf 1 | Lauf 2 | Grenze |
 |---|---|---|---|
@@ -77,14 +77,14 @@ Grenzen der Vorprüfung: `curl` statt Browser, ohne Hosts-Eintrag und ohne Vertr
 | Cookie `__Host-login` (`SameSite=Strict`) am Callback in Chrome | Mit der Demo anmelden; die Anmeldung muss auf der Startseite enden und „Bestellungen laden“ muss Daten zeigen. `curl` setzt `SameSite` nicht durch und kann das nicht belegen | Kommt das Cookie nicht an: ADR 0003 und den Login-Ablauf neu bewerten | offen | | |
 | dasselbe in Edge | wie oben | wie oben | offen | | |
 | dasselbe in Firefox | wie oben | wie oben | offen | | |
-| Laden mit Refresh höchstens 1 s (NFR-009) | Nach T-031 und dem Einbau in das BFF messen und `messung.sh` ergänzen | Grenze verfehlt: Ursache klären, gegebenenfalls [ADR 0004](../../docs/adr/0004-keycloak-als-identity-server.md) neu bewerten | offen | | |
+| Laden mit Refresh höchstens 1 s (NFR-009) | Nach T-031 und dem Einbau in das BFF messen und `measurement.sh` ergänzen | Grenze verfehlt: Ursache klären, gegebenenfalls [ADR 0004](../../docs/adr/0004-keycloak-als-identity-server.md) neu bewerten | offen | | |
 | Zeit und Speicher auf dem Vortragsrechner | NFR-009.1 und NFR-010.1 dort prüfen | 120 s oder 4 GB verfehlt: ADR 0004 neu bewerten | offen | | |
 
 ## Automatisch geprüft
 
 | REQ/NFR | Geprüft wird | Skript |
 |---|---|---|
-| NFR-009 (ohne Refresh) | Start bis bereit, Dauer von `GET /api/bestellungen` | `demo/pruefungen/messung.sh` |
-| NFR-010 | Arbeitsspeicher je Dienst und zusammen | `demo/pruefungen/messung.sh` |
+| NFR-009 (ohne Refresh) | Start bis bereit, Dauer von `GET /api/bestellungen` | `demo/checks/measurement.sh` |
+| NFR-010 | Arbeitsspeicher je Dienst und zusammen | `demo/checks/measurement.sh` |
 
 Der Nachweis zu NFR-011 unter Linux mit Chromium und Firefox fehlt noch; er folgt mit der End-to-End-Prüfung in `demo/e2e/`.

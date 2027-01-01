@@ -255,7 +255,7 @@ zwei Namen nur per HTTPS aufruft. Ein installiertes `libnss3-tools` und den Proj
 ## Messwerte
 
 Gemessen am **2026-12-30** auf dem Entwicklungsrechner: x86_64, 4 CPU-Kerne, 8 GB Arbeitsspeicher, Linux Mint 22.3,
-Docker Engine 29.10.2. Zwei Läufe mit [pruefungen/messung.sh](pruefungen/messung.sh).
+Docker Engine 29.10.2. Zwei Läufe mit [checks/measurement.sh](checks/measurement.sh).
 
 | Messung | Lauf 1 | Lauf 2 | Grenze |
 |---|---|---|---|
