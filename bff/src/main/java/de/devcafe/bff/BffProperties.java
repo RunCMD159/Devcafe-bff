@@ -1,27 +1,21 @@
 package de.devcafe.bff;
 
-import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Properties of the BFF. The client secret is available only as a file, never in the environment or configuration
- * (NFR-012); therefore this record contains only the path as well.
+ * Properties of the BFF; login and session are configured under {@code token-handler}.
+ *
+ * @param orderApi base address of the order API, the only target that ever receives an access token (REQ-035)
  */
 @ConfigurationProperties("bff")
-record BffProperties(String issuer, Path clientSecretFile, URI orderApi, String clientId, String redirectUri) {
+record BffProperties(URI orderApi) {
 
-  String clientSecret() {
-    try {
-      var secret = Files.readString(clientSecretFile).strip();
-      if (!secret.isEmpty()) {
-        return secret;
-      }
-    } catch (IOException e) {
-      throw new IllegalStateException("bff.client-secret-file is not readable.");
+  BffProperties {
+    // Without a fixed host the target could depend on the request. The message does not repeat the value.
+    if (orderApi == null || orderApi.getHost() == null || !Set.of("http", "https").contains(orderApi.getScheme())) {
+      throw new IllegalStateException("bff.order-api must be an absolute http or https address.");
     }
-    throw new IllegalStateException("bff.client-secret-file is empty.");
   }
 }
