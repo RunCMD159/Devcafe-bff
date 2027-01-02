@@ -295,7 +295,7 @@ tasks:
     depends_on: [T-035]
     owns: ["demo/e2e/**"]
     model_hint: sonnet
-    status: todo
+    status: done
     gate: "demo/gate.sh e2e"
     notes: >-
       Vorgezogen und erledigt (2027-01-01): Login-Cookie, Logout, zweite Anmeldung und Tokens im Browser mit Chrome. Offen ist der Rest:
@@ -311,7 +311,7 @@ tasks:
     depends_on: [T-035]
     owns: ["demo/README.md", "specs/002-demoprojekte/abnahme.md"]
     model_hint: sonnet
-    status: todo
+    status: done
     gate: "demo/checks/setup.sh"
     notes: >-
       Anleitung an den endgültigen Stand anpassen, Fehlersuche ergänzen. Liste der sicherheitsrelevanten Codestellen mit
