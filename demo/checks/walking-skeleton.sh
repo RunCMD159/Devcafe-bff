@@ -17,7 +17,7 @@ SCRIPT=$DEMO/demo.sh
 HELPER=$HERE/oidc.mjs
 NGINX=nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 IMAGES="devcafe-demo/keycloak:local devcafe-demo/gateway:local devcafe-demo/bff:local devcafe-demo/order-api:local"
-EXPECTED=121 # Number of checks: a group that was aborted must not turn green.
+EXPECTED=130 # Number of checks: a group that was aborted must not turn green.
 ISSUER=https://login.example.com/realms/devcafe
 OIDC=$ISSUER/protocol/openid-connect
 APP=https://app.example.com
@@ -419,16 +419,45 @@ EOF
 # ---------- Request limit of the login ----------
 # Late in the run: the limit stays used up for a while. The next group recreates the gateway and with it the counter.
 login_limit() {
-  local d=$W/limit codes
+  local d=$W/limit codes foreign own neighbour unknown more typed rejected
   mkdir "$d"
-  # 60 calls one after the other on one connection, far more than the 30 that are allowed at once.
-  codes=$(web -D "$d/headers" -o /dev/null -w '%{http_code}\n' "$APP/bff/login?n=[1-60]")
+  # 60 calls one after the other on one connection, far more than the 30 that are allowed at once. The query string,
+  # referrer and cookie carry a marker that must not reach the log.
+  codes=$(web -D "$d/headers" -o /dev/null -w '%{http_code}\n' -H 'Referer: https://x.example/limit-marker' \
+    -H 'Cookie: other=limit-marker' "$APP/bff/login?limit-marker=[1-60]")
   assert_equal "NFR-014: the first login requests pass the limit" "$(head -n 20 <<<"$codes" | grep -cx 302)" 20
   assert_true "NFR-014: excess login requests are answered with 429" grep -qx 429 <<<"$codes"
   assert_equal "NFR-014: the limit answers nothing else" "$(grep -cvxE '302|429' <<<"$codes")" 0
   assert_equal "NFR-015: the 429 answers carry the security headers as well" \
     "$(grep -ci '^content-security-policy:' "$d/headers")" 60
   assert_equal "NFR-014: the limit does not affect other paths" "$(status $APP/)" 200
+
+  # Separate counters by Sec-Fetch-Site. Several calls each: one slot per second becomes free again.
+  foreign=$(from_site cross-site 60)
+  assert_true "NFR-014: requests from a foreign website are limited" grep -qx 429 <<<"$foreign"
+  own=$(from_site same-origin 5)
+  assert_equal "NFR-014: after that the own page can still start the login" "$(grep -cx 302 <<<"$own")" 5
+  neighbour=$(from_site same-site 5)
+  assert_true "NFR-014: a neighbouring subdomain shares the foreign counter" grep -qx 429 <<<"$neighbour"
+  unknown=$(from_site invented 5)
+  assert_true "NFR-014: an unknown value shares the foreign counter" grep -qx 429 <<<"$unknown"
+  more=$(from_site same-origin 60)
+  assert_true "NFR-014: requests of the own page are limited as well" grep -qx 429 <<<"$more"
+  typed=$(from_site none 5)
+  assert_true "NFR-014: an address typed by the user shares the counter of the own page" grep -qx 429 <<<"$typed"
+
+  # The log of the gateway: one line per rejected request and nothing else.
+  sleep 1
+  docker logs "$(service_id gateway)" >"$d/log" 2>&1
+  rejected=$(printf '%s\n' "$codes" "$foreign" "$own" "$neighbour" "$unknown" "$more" "$typed" | grep -cx 429)
+  assert_equal "NFR-016: every rejected login request is logged" "$(grep -c ' login-limit$' "$d/log")" "$rejected"
+  assert_equal "NFR-016: nothing else is in the log, so no allowed request" \
+    "$(grep -cvE '^[0-9T:+-]+ [0-9a-f.:]+ GET /bff/login 429 login-limit$' "$d/log")" 0
+  assert_false "NFR-016: the log contains no query string, referrer or cookie" grep -qE 'limit-marker|\?' "$d/log"
+}
+# Status codes of a number of login starts as a browser with this Sec-Fetch-Site would send them.
+from_site() {
+  web -o /dev/null -w '%{http_code}\n' -H "Sec-Fetch-Site: $1" "$APP/bff/login?limit-marker=[1-$2]"
 }
 
 # ---------- Counter check: truststore ----------
