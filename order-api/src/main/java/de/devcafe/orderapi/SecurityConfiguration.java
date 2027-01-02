@@ -93,6 +93,7 @@ class SecurityConfiguration {
         // Otherwise Spring answers POST /logout itself, with 302 and even before the token is checked.
         .logout(l -> l.disable())
         .addFilterBefore(withoutMetadata(), LogoutFilter.class)
+        // Every request has to prove itself with its token: no session may stand in for it (REQ-037).
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())
             .authenticationEntryPoint((request, response, error) -> rejected(request, response))
@@ -133,6 +134,7 @@ class SecurityConfiguration {
   }
 
   private static void rejected(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    // A 401 has to name the expected scheme (RFC 6750 3); without an error description, which would reveal details.
     response.setHeader("WWW-Authenticate", "Bearer");
     problem(response, HttpStatus.UNAUTHORIZED);
   }
