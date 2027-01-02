@@ -14,8 +14,8 @@ export default class RedactingReporter {
   onTestEnd(test, result) {
     const status = result.status === 'passed' || result.status === 'skipped' ? result.status : 'failed';
     this.counts[status] += 1;
-    console.log(`${status.toUpperCase()} ${redact(test.title)} (${Math.round(result.duration / 1000)} s)`);
-    for (const note of result.annotations) console.log(`    ${redact(note.type)}: ${redact(note.description)}`);
+    console.log(`${status.toUpperCase()} [${test.parent.project()?.name}] ${redact(test.title)} (${Math.round(result.duration / 1000)} s)`);
+    for (const note of result.annotations.filter((entry) => entry.description)) console.log(`    ${redact(note.type)}: ${redact(note.description)}`);
     for (const error of result.errors) console.log(redact(error.stack ?? error.message ?? error.value));
   }
 

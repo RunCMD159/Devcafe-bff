@@ -1,6 +1,5 @@
-// Real Google Chrome against the running demo. Started by gate.mjs, which sets the E2E_* variables.
+// Chromium and Firefox of Playwright against the running demo. Started by gate.mjs, which sets the E2E_* variables.
 import { defineConfig } from '@playwright/test';
-import { launchOptions } from './tests/browser.mjs';
 
 if (!process.env.E2E_HOME) throw new Error('Start the tests with "pnpm -C demo/e2e gate".');
 
@@ -16,13 +15,13 @@ export default defineConfig({
   // Own reporter only: the built-in ones print URLs and values, which here carry codes and tokens.
   reporter: [['./redacting-reporter.mjs']],
   preserveOutput: 'never',
-  use: {
-    channel: 'chrome',
-    launchOptions: launchOptions(process.env.E2E_HOME),
-    // Certificate validation stays on. No traces, videos or screenshots: they would contain tokens and passwords.
-    ignoreHTTPSErrors: false,
-    trace: 'off',
-    video: 'off',
-    screenshot: 'off',
-  },
+  // Outside the repository and removed by the gate.
+  outputDir: `${process.env.E2E_HOME}/test-results`,
+  // The browsers are started by tests/browser.mjs, which also sets the certificate trust and the name resolution.
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox', use: { browserName: 'firefox' } },
+  ],
+  // No traces, videos or screenshots: they would contain tokens and passwords.
+  use: { trace: 'off', video: 'off', screenshot: 'off' },
 });

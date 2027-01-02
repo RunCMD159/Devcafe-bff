@@ -1,10 +1,10 @@
 // REQ-042: two logins in one Keycloak SSO session. The library does not revoke the replaced refresh token then,
 // because it assumes Keycloak would end the whole client session, including the tokens just issued.
-import { expect, test } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
 import { APP, ISSUER } from './browser.mjs';
+import { expect, test } from './fixtures.mjs';
 import {
-  awaitRefresh, backOnStartPage, clientSecret, https, onLoginPage, ordersStatus, ordersStatusWithSession, sessionCookie, signIn,
+  awaitRefresh, backOnStartPage, claim, clientSecret, https, onLoginPage, ordersStatus, ordersStatusWithSession, sessionCookie, signIn,
   submitCredentials,
 } from './helpers.mjs';
 
@@ -35,11 +35,10 @@ test('REQ-042: the second login in the same SSO session replaces the first, and 
 });
 
 // The browser never sees the tokens of the BFF. To ask Keycloak itself, the test runs the same flow with the same
-// client: codes obtained in Chrome within one SSO session, redeemed by the test with the client secret of the demo.
+// client: codes obtained in the browser within one SSO session, redeemed by the test with the client secret of the demo.
 const CLIENT = 'bestell-bff';
 const REDIRECT = `${APP}/bff/callback`;
 const OIDC = `${ISSUER}/protocol/openid-connect`;
-const claim = (jwt, name) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url'))[name];
 
 async function backChannel(path, form) {
   const { status, text } = await https(`${OIDC}/${path}`,
@@ -55,14 +54,20 @@ async function login(page, { withForm }) {
     response_type: 'code', client_id: CLIENT, redirect_uri: REDIRECT, scope: 'openid profile basic', state,
     code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
   });
-  await page.goto(`${OIDC}/auth?${query}`);
+  // The BFF does not know this state and answers 400 without redeeming the code (REQ-027). The request is read and not
+  // the address of the page: Firefox does not show a problem+json answer as a page.
+  const callback = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.origin === APP && url.searchParams.get('state') === state;
+  });
+  const answered = callback.then((request) => request.response());
+  await page.goto(`${OIDC}/auth?${query}`).catch(() => {});
   if (withForm) {
     await page.waitForURL(onLoginPage);
     await submitCredentials(page);
   }
-  // The BFF does not know this state and answers 400 without redeeming the code (REQ-027).
-  await page.waitForURL((url) => url.origin === APP && url.searchParams.get('state') === state);
-  const code = new URL(page.url()).searchParams.get('code');
+  const code = new URL((await callback).url()).searchParams.get('code');
+  expect((await answered).status()).toBe(400);
   const { status, body } = await backChannel('token',
     { grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: verifier });
   expect(status).toBe(200);
@@ -85,7 +90,7 @@ const note = (description) => test.info().annotations.push({ type: 'Keycloak', d
 
 test('REQ-042: control: without a revocation the tokens of the second login can be refreshed repeatedly', async ({ page }) => {
   const { older, newer } = await twoLogins(page);
-  // Positive control for the token search of REQ-029: these are the token types it must recognise.
+  // Positive control for the JWT search of REQ-029: these are the token types it must recognise.
   expect([claim(newer.access_token, 'typ'), claim(newer.refresh_token, 'typ'), claim(newer.id_token, 'typ')])
     .toEqual(['Bearer', 'Refresh', 'ID']);
   const once = await refresh(newer.refresh_token);

@@ -2,7 +2,7 @@
   "name": "devcafe-demo-e2e",
   "version": "0.0.0",
   "private": true,
-  "description": "Browser tests of the demo system in the installed Google Chrome",
+  "description": "Browser tests of the demo system in Chromium and Firefox",
   "type": "module",
   "packageManager": "pnpm@11.6.0",
   "engines": {
@@ -13,6 +13,7 @@
     "gate": "node gate.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1"
   }
 }

@@ -1,4 +1,4 @@
-// Gate of the browser tests: starts the demo system if needed, prepares a throwaway browser HOME that trusts the demo
+// Gate of the browser tests: starts an own demo system with the token recorder, prepares a throwaway browser HOME that trusts the demo
 // certificate authority, runs the tests and removes everything it started (T-036).
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -9,9 +9,8 @@ import { join, resolve } from 'node:path';
 const here = import.meta.dirname;
 const demo = resolve(here, '..');
 const script = join(demo, 'demo.sh');
-// Short lifetime so that tests can await a refresh. demo.sh allows 15 seconds at least.
+// Short lifetime so that tests can await a real expiry. demo.sh allows 15 seconds at least.
 const TOKEN_SECONDS = '15';
-const DEFAULT_PROJECT = 'devcafe-demo';
 
 const work = mkdtempSync(join(tmpdir(), 'devcafe-e2e-'));
 let child;
@@ -46,17 +45,18 @@ const portInUse = () => new Promise((done) => {
   socket.once('error', () => done(false));
 });
 
-// An already running demo is used and left running, but only if its access tokens are short-lived enough.
-function runningDemo() {
-  const id = docker('ps', '-q', '--filter', `label=com.docker.compose.project=${DEFAULT_PROJECT}`,
-    '--filter', 'label=com.docker.compose.service=keycloak');
-  if (!id) return false;
-  const environment = docker('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', id);
-  const seconds = Number(/^DEMO_ACCESS_TOKEN_SECONDS=(\d+)$/m.exec(environment)?.[1]);
-  if (!(seconds <= 30)) {
-    throw new Error(`A demo is running with ${seconds} s access token lifetime. Stop it with demo/demo.sh stop.`);
-  }
-  return true;
+// Keycloak gets a relay in front that remembers the issued tokens for the token search (see token-recorder.compose.yaml).
+async function addTokenRecorder(project, env) {
+  const rootless = /rootless/.test(docker('info', '--format', '{{.SecurityOptions}}'));
+  const compose = {
+    ...env,
+    DEMO_MATERIAL: join(env.DEMO_LOCAL_DIR, 'material'),
+    // As demo.sh does: the user who owns the files, root in a rootless Docker.
+    DEMO_UID: String(rootless ? 0 : process.getuid()),
+    DEMO_GID: String(rootless ? 0 : process.getgid()),
+  };
+  return run('docker', ['compose', '-p', project, '-f', join(demo, 'compose.yaml'), '-f', join(here, 'token-recorder.compose.yaml'),
+    'up', '--detach', '--no-deps', '--wait', '--wait-timeout', '180', 'keycloak', 'token-recorder'], compose);
 }
 
 async function main() {
@@ -64,32 +64,31 @@ async function main() {
   let env = { ...process.env, DEMO_ACCESS_TOKEN_SECONDS: TOKEN_SECONDS };
   delete env.DEMO_TEST_MODE;
   try {
-    let project = DEFAULT_PROJECT;
-    let local = process.env.DEMO_LOCAL_DIR ?? join(demo, '.local');
-    if (runningDemo()) {
-      console.log('Using the demo that is already running; it stays running.');
-    } else {
-      if (await portInUse()) throw new Error('Port 443 on 127.0.0.1 is in use.');
-      // Own project name and own throwaway material: demo/.local of the machine stays untouched.
-      project = `devcafe-e2e-${process.pid}`;
-      local = join(work, 'local');
-      env = { ...env, COMPOSE_PROJECT_NAME: project, DEMO_LOCAL_DIR: local };
-      if ((await run('bash', [script, 'setup'], env)) !== 0) return 1;
-      if (interrupted) return 130;
-      started = true;
-      if ((await run('bash', [script, 'start', '--skip-host-check'], env)) !== 0) return 1;
-    }
+    if (await portInUse()) throw new Error('Port 443 on 127.0.0.1 is in use. Stop a running demo with demo/demo.sh stop.');
+    // Own project name and own throwaway material: demo/.local of the machine stays untouched.
+    const project = `devcafe-e2e-${process.pid}`;
+    const local = join(work, 'local');
+    env = { ...env, COMPOSE_PROJECT_NAME: project, DEMO_LOCAL_DIR: local };
+    if ((await run('bash', [script, 'setup'], env)) !== 0) return 1;
+    if (interrupted) return 130;
+    started = true;
+    if ((await run('bash', [script, 'start', '--skip-host-check'], env)) !== 0) return 1;
+    if ((await addTokenRecorder(project, env)) !== 0) return 1;
+
     const material = join(local, 'material');
     if (!existsSync(join(material, 'ca.crt'))) throw new Error('Certificate of the demo not found.');
 
-    // Chrome reads additional trust anchors from $HOME/.pki/nssdb. One HOME trusts the demo, the other one nothing.
+    // Chromium reads additional trust anchors from $HOME/.pki/nssdb, Firefox gets a copy of this database in each
+    // temporary profile. One HOME trusts the demo, the other one nothing.
     const home = join(work, 'home');
     const trust = spawnSync('python3', ['-I', join(here, 'trust-ca.py'), join(home, '.pki', 'nssdb'),
       join(material, 'ca.crt')], { stdio: 'inherit' });
-    if (trust.status !== 0) throw new Error('Could not create the certificate database for Chrome.');
+    if (trust.status !== 0) throw new Error('Could not create the certificate database for the browsers.');
 
     if (interrupted) return 130;
-    return await run(process.execPath, [join(here, 'node_modules', '@playwright', 'test', 'cli.js'), 'test'], {
+    return await run(process.execPath, [join(here, 'node_modules', '@playwright', 'test', 'cli.js'), 'test',
+      // Optional Playwright filters while developing, such as --project=firefox -g "Step".
+      ...process.argv.slice(2)], {
       ...env,
       E2E_HOME: home,
       E2E_UNTRUSTED_HOME: join(work, 'untrusted-home'),

@@ -1,6 +1,6 @@
-"""Creates a throwaway NSS database that trusts the demo certificate authority, for Chrome with a temporary HOME.
+"""Creates a throwaway NSS database that trusts the demo certificate authority, for Chromium and Firefox with temporary HOMEs.
 
-certutil is not required: the calls go to the libnss3 that Google Chrome needs anyway. Writes only into the given
+certutil is not required: the calls go to the libnss3 that the browsers need anyway. Writes only into the given
 directory, never into the real ~/.pki or the system store.
 
 Usage: python3 -I trust-ca.py <database directory> <ca.crt>

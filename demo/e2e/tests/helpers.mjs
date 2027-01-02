@@ -47,7 +47,7 @@ export const followLogoutUrl = (page, logoutUrl) => backOnStartPage(page, `${ISS
 /** API call from the page of the application, as its script makes it. */
 export const ordersStatus = (page) => page.evaluate(async () => {
   const response = await fetch('/api/bestellungen', { headers: { 'X-CSRF': '1' } });
-  // Read the body: otherwise Chrome never hands it to the recording of REQ-029.
+  // Read the body: otherwise the browser never hands it to the recording of REQ-029.
   await response.text();
   return response.status;
 });
@@ -93,14 +93,32 @@ export async function ordersStatusWithSession(value) {
 
 export const clientSecret = () => material('client-secret');
 
-/** How often the BFF has logged a successful refresh. The log itself is never printed. */
-export function refreshCount() {
-  const id = execFileSync('docker', ['ps', '-q', '--filter', `label=com.docker.compose.project=${process.env.E2E_PROJECT}`,
-    '--filter', 'label=com.docker.compose.service=bff'], { encoding: 'utf8' }).trim();
-  expect(id !== '', 'the BFF container is running').toBe(true);
-  const logs = spawnSync('docker', ['logs', id], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-  return `${logs.stdout}${logs.stderr}`.split('Access token refreshed.').length - 1;
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+
+function containerOf(service) {
+  const id = docker('ps', '-q', '--filter', `label=com.docker.compose.project=${process.env.E2E_PROJECT}`,
+    '--filter', `label=com.docker.compose.service=${service}`).trim();
+  expect(id !== '', `the ${service} container is running`).toBe(true);
+  return id;
 }
+
+export const SERVICES = ['gateway', 'bff', 'order-api', 'keycloak', 'token-recorder'];
+
+/** Complete log of a service. Never print it: it is what the tests search. */
+export function logOf(service) {
+  const logs = spawnSync('docker', ['logs', containerOf(service)], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  expect(logs.status === 0, `docker logs of ${service}`).toBe(true);
+  return `${logs.stdout}${logs.stderr}`;
+}
+
+/** All tokens that Keycloak has issued so far, from the recorder in front of it: [{ access, refresh, id }]. */
+export const issuedTokens = () => JSON.parse(docker('exec', containerOf('token-recorder'), 'wget', '-q', '-O', '-',
+  'http://127.0.0.1:9099/'));
+
+export const claim = (jwt, name) => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url'))[name];
+
+/** How often the BFF has logged a successful refresh. The log itself is never printed. */
+export const refreshCount = () => logOf('bff').split('Access token refreshed.').length - 1;
 
 /** Calls the API until the BFF has refreshed the access token of the session once. */
 export async function awaitRefresh(page) {
