@@ -158,7 +158,7 @@ Zu NFR-011 unter Linux siehe [demo/e2e/README.md](../../demo/e2e/README.md). Ein
 
 ## Sicherheitsrelevante Codestellen (NFR-019)
 
-Stand: Commit c4d6008. Zeilennummern verschieben sich mit jeder Änderung. „Kommentar“ heißt: An der Stelle oder in der Dokumentation der Klasse steht ein Grund. `teilweise` und `fehlt` sind zur Nachbesserung gemeldet. Die Einschätzung stammt aus einem maschinellen Durchgang, nicht aus dem Review.
+Stand: Commit 3806cbf. Zeilennummern verschieben sich mit jeder Änderung. „Kommentar“ heißt: An der Stelle oder in der Dokumentation der Klasse steht ein Grund. Die Gründe zum Realm stehen in `demo/keycloak/README.md`, weil JSON keine Kommentare erlaubt. Die Einschätzung stammt aus einem maschinellen Durchgang, nicht aus dem Review.
 
 ### token-handler
 
@@ -169,10 +169,10 @@ Pfade relativ zu `token-handler/src/main/java/de/devcafe/tokenhandler/`.
 | `config/FilterChainConfiguration.java:62` | Filterkette für geschützte Pfade und `/bff/**` | ja |
 | `config/FilterChainConfiguration.java:80` | Eigener CSRF-Header statt Spring-Token, Session-Prüfung davor | ja |
 | `config/FilterChainConfiguration.java:89` | Keine CORS-Freigabe | ja |
-| `config/FilterChainConfiguration.java:90` | Ohne `HttpSession`, kein Merken von Anfragen | fehlt |
-| `config/FilterChainConfiguration.java:96` | `Cache-Control: no-store` | ja |
-| `config/FilterChainConfiguration.java:108` | Alles Übrige sperren | ja |
-| `config/FilterChainConfiguration.java:117` | Übrige Kette: CORS, Request-Cache, Logout aus | fehlt |
+| `config/FilterChainConfiguration.java:92` | Ohne `HttpSession`, kein Merken von Anfragen | ja |
+| `config/FilterChainConfiguration.java:98` | `Cache-Control: no-store` | ja |
+| `config/FilterChainConfiguration.java:110` | Alles Übrige sperren | ja |
+| `config/FilterChainConfiguration.java:121` | Übrige Kette: CORS, Request-Cache, Logout aus | ja |
 | `config/TokenHandlerProperties.java:66` | Start bei unsicheren Werten abbrechen | ja |
 | `config/TokenHandlerProperties.java:123` | Client-Secret nicht ausgeben | ja |
 | `config/TokenHandlerAutoConfiguration.java:39` | Prüfung vor jeder Bean | ja |
@@ -221,12 +221,12 @@ Pfade relativ zu `token-handler/src/main/java/de/devcafe/tokenhandler/`.
 | `bff/src/main/java/de/devcafe/bff/OrdersRoute.java:81` | Antwort der API filtern und begrenzen | ja |
 | `bff/src/main/java/de/devcafe/bff/BffProperties.java:19` | Festes Ziel für das Access Token | ja |
 | `bff/src/main/java/de/devcafe/bff/SecurityConfiguration.java:24` | Nur der Bereitschaftspfad zusätzlich offen | ja |
-| `bff/src/main/java/de/devcafe/bff/SecurityConfiguration.java:28` | Ohne Session, Request-Cache, Logout | fehlt |
+| `bff/src/main/java/de/devcafe/bff/SecurityConfiguration.java:29` | Ohne Session, Request-Cache, Logout | ja |
 | `bff/src/main/resources/application.properties:12` | Client-Secret aus Datei | ja |
 | `bff/src/main/resources/application.properties:16` | HTTP nur im internen Netz | ja |
 | `bff/src/main/resources/application.properties:21` | Keine Weiterleitungen folgen | ja |
-| `bff/src/main/resources/application.properties:22` | Zeitlimits zur Bestell-API | fehlt |
-| `bff/src/main/resources/application.properties:26` | Keine statischen Dateien ausliefern | fehlt |
+| `bff/src/main/resources/application.properties:23` | Zeitlimits zur Bestell-API | ja |
+| `bff/src/main/resources/application.properties:28` | Keine statischen Dateien ausliefern | ja |
 
 ### order-api
 
@@ -237,10 +237,10 @@ Pfade relativ zu `token-handler/src/main/java/de/devcafe/tokenhandler/`.
 | `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:60` | Empfänger (`aud`) prüfen | ja |
 | `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:66` | Aussteller nur mit HTTPS | ja |
 | `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:85` | Alles gesperrt, was nicht erlaubt ist | ja |
-| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:96` | Ohne Session | fehlt |
-| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:100` | 401 statt 403, 404 für gesperrte Pfade | ja |
-| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:127` | Metadaten nicht ohne Token veröffentlichen | ja |
-| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:136` | Header `WWW-Authenticate: Bearer` | fehlt |
+| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:97` | Ohne Session | ja |
+| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:101` | 401 statt 403, 404 für gesperrte Pfade | ja |
+| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:128` | Metadaten nicht ohne Token veröffentlichen | ja |
+| `order-api/src/main/java/de/devcafe/orderapi/SecurityConfiguration.java:138` | Header `WWW-Authenticate: Bearer` | ja |
 | `order-api/src/main/resources/application.properties:5` | Keine Dateien ausliefern | ja |
 
 ### client
@@ -263,22 +263,22 @@ Pfade relativ zu `token-handler/src/main/java/de/devcafe/tokenhandler/`.
 
 | Stelle | Zweck | Kommentar |
 |---|---|---|
-| `demo/gateway/nginx.conf:9` | Version des Servers verbergen | fehlt |
-| `demo/gateway/nginx.conf:15` | Kein Zugriffslog (Codes, Tokens) | ja |
-| `demo/gateway/nginx.conf:23` | Größenlimits für Anfragen | fehlt |
-| `demo/gateway/nginx.conf:26` | Nur TLS 1.2 und 1.3 | fehlt |
-| `demo/gateway/nginx.conf:29` | Keine TLS-Session-Tickets | fehlt |
-| `demo/gateway/nginx.conf:38` | Getrennte Zähler je Herkunft | ja |
-| `demo/gateway/nginx.conf:48` | Begrenzung für `/bff/login` | ja |
-| `demo/gateway/nginx.conf:58` | Unbekannte Namen ablehnen | ja |
-| `demo/gateway/nginx.conf:69` | Sicherheitsheader der Anwendung | ja |
-| `demo/gateway/nginx.conf:74` | Content Security Policy | ja |
-| `demo/gateway/nginx.conf:79` | Mehrdeutige Pfade abweisen | ja |
-| `demo/gateway/nginx.conf:82` | Weiterleitungs-Header überschreiben | ja |
-| `demo/gateway/nginx.conf:100` | Erlaubnisliste für BFF und Dateien | ja |
-| `demo/gateway/nginx.conf:126` | Sicherheitsheader des Identity Servers (Grund nur für HSTS genannt) | teilweise |
-| `demo/gateway/nginx.conf:133` | Mehrdeutige Pfade abweisen (Identity Server) | ja |
-| `demo/gateway/nginx.conf:147` | Erlaubnisliste Keycloak, keine Verwaltung | ja |
+| `demo/gateway/nginx.conf:10` | Version des Servers verbergen | ja |
+| `demo/gateway/nginx.conf:16` | Kein Zugriffslog (Codes, Tokens) | ja |
+| `demo/gateway/nginx.conf:26` | Größenlimits für Anfragen | ja |
+| `demo/gateway/nginx.conf:30` | Nur TLS 1.2 und 1.3 | ja |
+| `demo/gateway/nginx.conf:34` | Keine TLS-Session-Tickets | ja |
+| `demo/gateway/nginx.conf:43` | Getrennte Zähler je Herkunft | ja |
+| `demo/gateway/nginx.conf:53` | Begrenzung für `/bff/login` | ja |
+| `demo/gateway/nginx.conf:63` | Unbekannte Namen ablehnen | ja |
+| `demo/gateway/nginx.conf:74` | Sicherheitsheader der Anwendung | ja |
+| `demo/gateway/nginx.conf:79` | Content Security Policy | ja |
+| `demo/gateway/nginx.conf:84` | Mehrdeutige Pfade abweisen | ja |
+| `demo/gateway/nginx.conf:87` | Weiterleitungs-Header überschreiben | ja |
+| `demo/gateway/nginx.conf:105` | Erlaubnisliste für BFF und Dateien | ja |
+| `demo/gateway/nginx.conf:131` | Sicherheitsheader des Identity Servers | ja |
+| `demo/gateway/nginx.conf:139` | Mehrdeutige Pfade abweisen (Identity Server) | ja |
+| `demo/gateway/nginx.conf:153` | Erlaubnisliste Keycloak, keine Verwaltung | ja |
 | `demo/gateway/Dockerfile:13` | Abhängigkeiten nach Lockfile und Schutzregeln | ja |
 | `demo/gateway/Dockerfile:29` | Nicht als root | ja |
 | `demo/gateway/Dockerfile.dockerignore:1` | Nur Benötigtes ins Image | ja |
@@ -289,16 +289,16 @@ Pfade relativ zu `token-handler/src/main/java/de/devcafe/tokenhandler/`.
 |---|---|---|
 | `demo/keycloak/start.sh:9` | Geheimnisse aus Dateien | ja |
 | `demo/keycloak/Dockerfile:18` | Nicht als root | ja |
-| `demo/keycloak/realm-devcafe.json:5` | Nur HTTPS (`sslRequired`) | fehlt (JSON) |
-| `demo/keycloak/realm-devcafe.json:6` | Keine Registrierung, kein Passwort-Reset | fehlt (JSON) |
+| `demo/keycloak/realm-devcafe.json:5` | Nur HTTPS (`sslRequired`) | nur in `demo/keycloak/README.md` |
+| `demo/keycloak/realm-devcafe.json:6` | Keine Registrierung, kein Passwort-Reset | nur in `demo/keycloak/README.md` |
 | `demo/keycloak/realm-devcafe.json:13` | Dauer der Sitzung | nur in `demo/keycloak/README.md` |
 | `demo/keycloak/realm-devcafe.json:15` | Refresh Token nur einmal gültig | nur in `demo/keycloak/README.md` |
-| `demo/keycloak/realm-devcafe.json:27` | Kein Implicit Flow, kein Passwort-Grant | fehlt (JSON) |
-| `demo/keycloak/realm-devcafe.json:31` | `fullScopeAllowed` aus | fehlt (JSON) |
+| `demo/keycloak/realm-devcafe.json:27` | Kein Implicit Flow, kein Passwort-Grant | nur in `demo/keycloak/README.md` |
+| `demo/keycloak/realm-devcafe.json:31` | `fullScopeAllowed` aus | nur in `demo/keycloak/README.md` |
 | `demo/keycloak/realm-devcafe.json:32` | Feste Rückgabeadresse | nur in `demo/keycloak/README.md` |
 | `demo/keycloak/realm-devcafe.json:35` | PKCE S256 | nur in `demo/keycloak/README.md` |
 | `demo/keycloak/realm-devcafe.json:46` | Empfänger `order-api` | nur in `demo/keycloak/README.md` |
-| `demo/keycloak/realm-devcafe.json:54` | Eingebaute Clients abgeschaltet | fehlt (JSON) |
+| `demo/keycloak/realm-devcafe.json:54` | Eingebaute Clients abgeschaltet | nur in `demo/keycloak/README.md` |
 
 ### Zusätzlich (außerhalb der genannten Ordner)
 

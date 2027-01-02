@@ -365,6 +365,8 @@ Reichlich Reserve ist das auf einem gedrosselten Prozessor nicht: Laufen andere 
 
 ## Messwerte
 
+### Vor dem Einbau von Angular-Client und Refresh
+
 Gemessen am **2026-12-30** auf dem Entwicklungsrechner: x86_64, 4 CPU-Kerne, 8 GB Arbeitsspeicher, Linux Mint 22.3,
 Docker Engine 29.10.2. Zwei Läufe mit [checks/measurement.sh](checks/measurement.sh).
 
@@ -379,6 +381,21 @@ Docker Engine 29.10.2. Zwei Läufe mit [checks/measurement.sh](checks/measuremen
 
 - Images waren schon gebaut; gemessen mit `curl` statt Browser, Access Token mit 300 s Laufzeit.
 - Der erste Aufruf liegt **nur knapp unter 1 s**. Auf einem langsameren Rechner kann er die Grenze verfehlen.
-- Diese Werte stammen von vor dem Einbau von Angular-Client und Refresh. [measurement.sh](checks/measurement.sh) prüft
-  inzwischen auch das Laden mit Refresh (höchstens 1 s); neue Werte stehen hier nicht.
 - **Nicht gemessen:** Docker Desktop, macOS, Windows.
+
+### Mit Angular-Client und Refresh
+
+Gemessen am **2027-01-02** auf demselben Rechner (Docker Compose 5.8.1), ein Lauf mit
+[checks/measurement.sh](checks/measurement.sh), 17 von 17 Prüfungen bestanden. Access Token mit 60 s Laufzeit.
+
+| Messung | Wert | Grenze |
+|---|---|---|
+| `demo.sh start` bis bereit | 43,9 s | 120 s |
+| Bestellungen laden, erster Aufruf nach dem Start (zugleich Höchstwert) | 648 ms | 1 s |
+| Bestellungen laden, Median von 40 Aufrufen | 25 ms | 1 s |
+| Bestellungen laden mit Refresh, ein Aufruf | 166 ms | 1 s |
+| Arbeitsspeicher im Leerlauf | 671 MiB | 4 GB |
+| Arbeitsspeicher nach 4 Anmeldungen und 40 Aufrufen | 726 MiB | 4 GB |
+| Summe der Höchstwerte je Dienst | 882 MiB | 4 GB |
+
+Auch hier: Images schon gebaut, `curl` statt Browser.
