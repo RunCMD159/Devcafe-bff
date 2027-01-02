@@ -87,6 +87,8 @@ class FilterChainConfiguration {
         // no cookie, ends with 401, and the browser does not send the mandatory header (REQ-034). For the limit of a
         // CorsFilter placed in front see the class Javadoc.
         .cors(c -> c.disable())
+        // Sessions live in the store of the library (ADR 0002): an HttpSession would be a second one that neither expiry
+        // nor logout ends. Saved requests would need one too.
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .requestCache(r -> r.requestCache(new NullRequestCache()))
         // There shall be no Spring /logout; POST /bff/logout is LogoutController.
@@ -114,6 +116,8 @@ class FilterChainConfiguration {
         // The CSRF protection of Spring stays. The token lives in the cookie, so that no HttpSession is created (ADR
         // 0002).
         .csrf(c -> c.csrfTokenRepository(new CookieCsrfTokenRepository()))
+        // This chain only denies: no CORS permission, no request saved in an HttpSession, and no Spring /logout that
+        // would answer before the denial.
         .cors(c -> c.disable())
         .requestCache(r -> r.requestCache(new NullRequestCache()))
         .logout(l -> l.disable())

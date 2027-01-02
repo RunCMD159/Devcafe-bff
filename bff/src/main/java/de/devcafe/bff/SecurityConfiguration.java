@@ -25,6 +25,7 @@ class SecurityConfiguration {
         .authorizeHttpRequests(a -> a
             .requestMatchers(HttpMethod.GET, "/internal/ready").permitAll()
             .anyRequest().denyAll())
+        // The health check has no user: nothing here may create a session, keep a request or offer a logout.
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .requestCache(r -> r.requestCache(new NullRequestCache()))
         .logout(l -> l.disable())
