@@ -1,15 +1,16 @@
 # Demo einrichten, starten und wieder entfernen
 
-Die Demo läuft vollständig auf deinem Rechner, unter `https://app.example.com` und `https://login.example.com`. Du
-brauchst dafür Docker und einen Browser.
+Die Demo läuft vollständig auf deinem Rechner. Du öffnest sie unter `https://app.example.com`, die Anmeldung läuft
+unter `https://login.example.com`. Du siehst eine kleine Bestellanwendung: Anmelden, Bestellungen laden, Abmelden.
+Welche Schritte dabei etwas zeigen, steht in [Kapitel 7 der Präsentation](../docs/praesentation/07-live-demo.md).
 
-> **Stand 2026-12-30: ein Durchstich, noch nicht die fertige Demo.** Du siehst eine vorläufige Testseite, auf der du
-> dich anmelden und Bestellungen laden kannst.
->
-> **Was getestet ist:** Start, Anmeldung und API-Aufruf laufen automatisch unter Linux, aber nur mit `curl`, ohne
-> Hosts-Eintrag und ohne Vertrauen im Rechner. **Diese Schritt-für-Schritt-Anleitung hat noch auf keiner Plattform
-> ein Mensch durchgespielt, und kein Browser wurde mit der Demo getestet.** macOS und Windows sind gar nicht
-> getestet. Offene Prüfungen: [abnahme.md](../specs/002-demoprojekte/abnahme.md).
+Gehe die Abschnitte 1 bis 4 der Reihe nach durch. Abschnitt 6 macht alles wieder rückgängig.
+
+> **Was getestet ist (Stand 2027-01-02):** Einrichtung, Start und die Abläufe werden automatisch **unter Linux**
+> geprüft, ohne Hosts-Eintrag und ohne Vertrauen im Rechner. Welche Browser die
+> [Browsertests](e2e/README.md) nutzen, steht dort. **Diese Anleitung hat noch auf keiner Plattform ein Mensch
+> durchgespielt. macOS und Windows sind gar nicht getestet.** Offene Prüfungen:
+> [abnahme.md](../specs/002-demoprojekte/abnahme.md).
 
 ## 1. Voraussetzungen
 
@@ -17,9 +18,12 @@ brauchst dafür Docker und einen Browser.
 |---|---|---|---|
 | Docker mit Compose | [Docker Desktop](https://docs.docker.com/get-docker/) | Docker Desktop mit WSL2-Integration, oder Docker in WSL2 | [Docker Engine](https://docs.docker.com/engine/install/) mit Compose-Plugin |
 | Terminal für `demo.sh` | Terminal | **WSL2** (nicht PowerShell) | Terminal |
-| Browser | Chrome, Edge oder Firefox | Chrome, Edge oder Firefox unter Windows | Chrome, Chromium oder Firefox |
+| Browser | Chrome, Edge oder Firefox | Chrome, Edge oder Firefox unter Windows | Chrome, Chromium, Edge oder Firefox |
 
-- Internet nur beim ersten `setup` (einige GB Downloads und Images).
+- Mehr brauchst du nicht. Java, Node und pnpm laufen nur in den Containern.
+- **Internet nur bei der Vorbereitung** (`setup`): Docker lädt Basis-Images (einige GB), Maven- und npm-Pakete. Der
+  Angular-Client wird dabei in einem Container gebaut; Node gibt es nur in dieser Bau-Stufe, nicht im fertigen Image.
+  `start` lädt und baut danach nichts.
 - Port 443 muss frei sein.
 - Den Projektordner kopieren (`git clone` oder ZIP). **Windows:** in das Linux-Dateisystem von WSL2 legen, zum
   Beispiel unter `~/`, nicht unter `/mnt/c`, und dort auch klonen oder entpacken.
@@ -34,8 +38,9 @@ demo/demo.sh setup
 
 Das baut die Images (beim ersten Mal einige Minuten) und erzeugt ein Zertifikat samt Geheimnissen nur für diesen
 Rechner in `demo/.local/`. `setup` ändert nichts an deinem System und zeigt am Ende die Befehle für Schritt 3 mit
-den richtigen Pfaden für deinen Rechner. **Maßgeblich ist diese Ausgabe**; du kannst `setup` jederzeit erneut
-ausführen, ein gültiges Zertifikat bleibt erhalten.
+den richtigen Pfaden für deinen Rechner. **Maßgeblich ist diese Ausgabe.** Du kannst `setup` jederzeit erneut
+ausführen, ein gültiges Zertifikat bleibt erhalten. Nach Änderungen am Projekt (zum Beispiel `git pull`) braucht es
+dafür wieder Internet.
 
 ## 3. Rechner einrichten (einmalig)
 
@@ -136,6 +141,9 @@ mkdir -p "$HOME/.pki/nssdb" && certutil -d sql:"$HOME/.pki/nssdb" -A -t C,, -n "
 Ohne `certutil`, oder bei Snap- und Flatpak-Browsern: `chrome://certificate-manager` öffnen und
 `demo/.local/material/ca.crt` als vertrauenswürdige Zertifizierungsstelle importieren.
 
+Edge unter Linux ist ungetestet. Es sollte denselben Speicher nutzen wie Chrome; warnt es trotzdem, importiere
+das Zertifikat in den Einstellungen von Edge.
+
 **c) Firefox (eigener Speicher):** immer [von Hand](#firefox-von-hand).
 
 ### Firefox von Hand
@@ -153,23 +161,45 @@ einfügen.
 demo/demo.sh start
 ```
 
-`start` prüft zuerst die Voraussetzungen, nennt jede fehlende mit Abhilfe und wartet, bis alles bereit ist (etwa eine
-Minute, höchstens 120 Sekunden). Unter Linux prüft es den Speicher des Systems, **nicht** die Speicher von Chrome und
-Firefox.
+`start` prüft zuerst die Voraussetzungen und nennt jede fehlende mit Abhilfe. Dann startet es alles und wartet, bis
+alle vier Dienste bereit sind (etwa eine Minute, höchstens 120 Sekunden). Am Ende steht „Bereit nach … s“. Unter
+Linux prüft `start` nur den Zertifikatsspeicher des Systems, **nicht** die Speicher von Chrome und Firefox.
 
 1. `https://app.example.com` öffnen. Es darf keine Zertifikatswarnung erscheinen.
-2. „Anmelden“ klicken, als `anna` mit Passwort `anna-demo-2026` anmelden.
-3. „Bestellungen laden“ klicken.
+2. „Anmelden“ wählen und mit einem der Demo-Benutzer anmelden:
 
-Die Sitzung trägt **60 Sekunden** lang Aufrufe: Der Refresh fehlt noch. Danach meldet die Seite „Nicht angemeldet
-oder Sitzung beendet“; melde dich erneut an. Wer mehr Zeit braucht:
+   | Benutzer | Passwort | Angezeigter Name |
+   |---|---|---|
+   | `anna` | `anna-demo-2026` | Anna Beispiel |
+   | `ben` | `ben-demo-2026` | Ben Muster |
+
+   Die Passwörter sind erfunden und gelten nur für diese lokale Demo.
+3. „Bestellungen laden“ wählen. Es erscheinen drei Bestellungen.
+4. „Abmelden“ wählen. Der Browser geht kurz zu `login.example.com` und kommt abgemeldet zurück.
+
+**Vor einem Vortrag:** Nach jedem `start` einmal anmelden, Bestellungen laden und abmelden. Der erste Aufruf nach dem
+Start ist am langsamsten, vor allem auf einem heißen Rechner.
+
+### Laufzeit des Access Token
+
+Das Access Token gilt **60 Sekunden**. Danach erneuert das BFF es selbst, du bleibst angemeldet. Der Refresh passiert
+beim nächsten Laden der Bestellungen, sobald höchstens 10 Sekunden Restlaufzeit übrig sind (bei Laufzeiten unter
+20 Sekunden ab der Hälfte). Im Log siehst du ihn als „Access token refreshed.“:
+
+```sh
+docker logs devcafe-demo-bff-1
+```
+
+Die Sitzung im BFF endet nach 30 Minuten ohne Aufruf, spätestens nach 8 Stunden.
+
+Eine andere Laufzeit (15 bis 3600 Sekunden) setzt du beim Start. Läuft die Demo schon, halte sie vorher an:
 
 ```sh
 demo/demo.sh stop
-DEMO_ACCESS_TOKEN_SECONDS=900 demo/demo.sh start
+DEMO_ACCESS_TOKEN_SECONDS=120 demo/demo.sh start
 ```
 
-Weitere Benutzer und Einstellungen: [keycloak/README.md](keycloak/README.md). Abmelden kann die Testseite noch nicht.
+Mehr zu Benutzern und Identity Server: [keycloak/README.md](keycloak/README.md).
 
 ## 5. Stoppen
 
@@ -177,10 +207,12 @@ Weitere Benutzer und Einstellungen: [keycloak/README.md](keycloak/README.md). Ab
 demo/demo.sh stop
 ```
 
-Entfernt die Container. Der nächste Start beginnt wieder im Ausgangszustand.
+Entfernt die Container. Der nächste Start beginnt wieder im Ausgangszustand: Du bist abgemeldet, Benutzer und
+Bestellungen sind wie am Anfang.
 
-Nach einem erneuten `setup` bei laufender Demo verlangt `start` diesen Neustart, sobald sich Images geändert haben.
-`setup --new` geht nur bei angehaltener Demo, sonst würde weiter das alte Zertifikat ausgeliefert.
+Nach einem erneuten `setup` bei laufender Demo verlangt `start` diesen Neustart, wenn sich Images geändert haben.
+`setup --new` (neues Zertifikat und neue Geheimnisse) geht nur bei angehaltener Demo. Danach musst du das neue
+Zertifikat erneut eintragen (Schritt 3) und das alte entfernen (Schritt 6 b).
 
 ## 6. Rückbau: alles rückgängig machen
 
@@ -234,24 +266,74 @@ Unter Arch und verwandten Distributionen (ungetestet) bleibt `demo/.local/teardo
 Zertifikaten stehen, ohne Schlüssel und Geheimnisse. `remove` nennt die Befehle dazu. Hast du das Vertrauen entfernt,
 lösche den Rest: `rm -r demo/.local/teardown && rmdir demo/.local`.
 
-**Was bleibt:** Docker behält Basis-Images und den Bau-Zwischenspeicher. `docker builder prune` leert den
+`remove` löscht Container, Netze und die fünf selbst gebauten Images (`devcafe-demo/…:local`).
+
+**e) Rest prüfen:** `docker ps -a` und `docker image ls` zeigen nichts mehr mit `devcafe-demo`. Die Hosts-Datei hat
+keine Zeile mit `# devcafe-demo` mehr.
+
+**Was bleibt:** Docker behält Basis-Images (Node, nginx, Temurin, Keycloak) und den Bau-Zwischenspeicher. Brauchst du
+Images aus `docker image ls` nicht mehr, lösche sie mit `docker image rm <Name>`. `docker builder prune` leert den
 Zwischenspeicher, allerdings **für alle deine Projekte**. Der Browser merkt sich noch bis zu einen Tag, dass er die
 zwei Namen nur per HTTPS aufruft. Ein installiertes `libnss3-tools` und den Projektordner entfernst du selbst.
 
-## Häufige Probleme
+## Fehlersuche
+
+`start` nennt Ursache und Abhilfe selbst: eine Zeile `URSACHE:` und eine `ABHILFE:`. Logs eines Dienstes liest du mit
+`docker logs devcafe-demo-<Dienst>-1`, wobei `<Dienst>` `gateway`, `bff`, `order-api` oder `keycloak` ist. Die Demo
+muss dafür laufen.
+
+### Start und Einrichtung
 
 | Meldung oder Symptom | Ursache | Abhilfe |
 |---|---|---|
-| „Port 443 auf 127.0.0.1 ist belegt“ | Ein Webserver oder anderes Programm nutzt den Port | Programm beenden. Die Meldung nennt den Befehl zum Finden (`sudo lsof -nP -iTCP:443 -sTCP:LISTEN`, unter Windows `Get-NetTCPConnection -LocalPort 443`) |
-| „Docker kann Port 443 … nicht öffnen“ | Unter Windows reservierter Port, oder Docker ohne Rechte für Ports unter 1024 | Der Meldung folgen |
-| „Hosts-Eintrag für … fehlt“ oder „zeigt auf …“ | Zeile fehlt, oder eine ältere Zeile gewinnt | Schritt 3; alte Zeilen mit diesen Namen entfernen. Windows: beide Hosts-Dateien |
-| Browser zeigt eine fremde Seite oder findet die Adresse nicht | Name zeigt nicht auf deinen Rechner | Hosts-Eintrag prüfen, Browser neu starten. Bei einem Proxy die zwei Namen ausnehmen |
-| Zertifikatswarnung | Zertifikat fehlt im Speicher **dieses Browsers**, Browser nicht neu gestartet, oder altes Zertifikat nach `setup --new` | Schritt 3 für diesen Browser; alte Einträge löschen. **Warnung nicht wegklicken** |
-| „nicht als vertrauenswürdig eingetragen“ | Schritt 3 fehlt | Die angezeigten Befehle ausführen |
-| Zertifikat abgelaufen oder Einrichtung unvollständig | Älter als 90 Tage oder Dateien fehlen | `demo/demo.sh stop`, dann `demo/demo.sh setup --new`, alte Stelle entfernen, neue eintragen |
-| „Nach 120 s nicht bereit“ | Docker hat zu wenig Speicher oder Rechenzeit; auch ein heißer Prozessor, der sich drosselt | Logauszug in der Meldung lesen, andere Programme beenden, den Rechner abkühlen lassen, erneut starten |
-| Anmeldeseite antwortet plötzlich mit „502“ | Der Container von Keycloak ist beendet, zum Beispiel durch einen Absturz der Java-Laufzeit | `docker ps -a` zeigt den Zustand, unter Linux mit systemd zeigt `coredumpctl list` Abstürze. `demo/demo.sh stop`, dann `start`. Häufen sich Abstürze auch in anderen Programmen, Arbeitsspeicher und Kühlung des Rechners prüfen |
+| „Docker läuft nicht oder ist nicht erreichbar“ oder „… dein Benutzer darf nicht darauf zugreifen“ | Docker ist aus, oder dein Benutzer hat keine Rechte | Der Meldung folgen. Prüfen mit `docker version` |
+| „Port 443 auf 127.0.0.1 ist belegt“ | Ein Webserver oder anderes Programm nutzt den Port | Programm beenden. Finden mit `sudo lsof -nP -iTCP:443 -sTCP:LISTEN`, unter Windows `Get-NetTCPConnection -LocalPort 443` |
+| „Docker kann Port 443 … nicht öffnen“ | Unter Windows reservierter Port, oder Docker ohne Rechte für Ports unter 1024 | Der Meldung folgen. Windows: `netsh interface ipv4 show excludedportrange protocol=tcp` |
+| „Hosts-Eintrag für … fehlt“ oder „zeigt auf …“ | Zeile fehlt, oder eine ältere Zeile gewinnt | Schritt 3; alte Zeilen mit diesen Namen entfernen. Windows: **beide** Hosts-Dateien (Windows und WSL2) |
+| „… nicht als vertrauenswürdig eingetragen“ | Das Zertifikat fehlt im Speicher des Systems | Die angezeigten Befehle ausführen (Schritt 3) |
+| „Zertifikat fehlt“ oder „Das Image … fehlt“ | `setup` wurde noch nicht ausgeführt | `demo/demo.sh setup` (mit Internet) |
+| „Das Zertifikat ist abgelaufen“, „… läuft in weniger als 24 Stunden ab“ oder „Einrichtung unvollständig“ | Älter als 90 Tage oder Dateien fehlen | `demo/demo.sh stop`, `demo/demo.sh setup --new`, alte Stelle entfernen, neue eintragen |
+| „Rechte zu offen“ | Andere Benutzer könnten die Dateien lesen | Den angezeigten `chmod`-Befehl ausführen |
+| „… lassen sich die Dateirechte nicht einschränken“ | Projekt liegt unter `/mnt/c` | In das Linux-Dateisystem von WSL2 legen |
+| „Die Images der Dienste ließen sich nicht bauen“ | Kein Internet beim ersten `setup`, zu wenig Platz | Meldung darüber lesen, `setup` wiederholen |
+| „Die Demo läuft bereits, aber …“ | Andere Laufzeit oder neu gebaute Images | `demo/demo.sh stop`, dann `start` |
+| „Nach 120 s nicht bereit“ | Docker hat zu wenig Speicher oder Rechenzeit; auch ein heißer Prozessor, der sich drosselt | Logauszug lesen, andere Programme beenden, Rechner abkühlen lassen, erneut starten |
 | Docker meldet „Pool overlaps“ | Das interne Netz 172.31.213.0/29 ist belegt | Andere erste drei Stellen setzen: `DEMO_IDP_NETWORK=172.31.214 demo/demo.sh start` |
+
+### Im Browser
+
+| Meldung oder Symptom | Ursache | Abhilfe |
+|---|---|---|
+| Zertifikatswarnung | Zertifikat fehlt im Speicher **dieses Browsers**, Browser nicht neu gestartet, oder altes Zertifikat nach `setup --new` | Schritt 3 für diesen Browser (Linux: Chrome und Firefox haben eigene Speicher), alte Einträge löschen. **Warnung nicht wegklicken** |
+| Browser zeigt eine fremde Seite oder findet die Adresse nicht | Der Name zeigt nicht auf deinen Rechner | Hosts-Eintrag prüfen, Browser neu starten. Bei einem Proxy die zwei Namen ausnehmen |
+| „Anmelden“ zeigt einen Fehler 429 | Zu viele Anmeldestarts, siehe unten | Kurz warten, dann erneut versuchen |
+| Nach der Anmeldung Fehler 400 | Anmeldung abgelaufen (10 Minuten) oder in einem zweiten Tab neu begonnen | `https://app.example.com` neu öffnen, „Anmelden“ in nur einem Tab |
+| Anmeldeseite antwortet mit 502 | Der Container von Keycloak ist beendet, zum Beispiel durch einen Absturz der Java-Laufzeit | `docker ps -a` zeigt den Zustand, unter Linux mit systemd zeigt `coredumpctl list` Abstürze. `demo/demo.sh stop`, dann `start`. Häufen sich Abstürze auch in anderen Programmen, Arbeitsspeicher und Kühlung prüfen |
+| „Der Dienst ist gerade nicht erreichbar“ | Bestell-API oder Identity Server antwortet nicht | `docker ps -a` und die Logs von `bff` prüfen, sonst neu starten |
+| „Die Sitzung ist beendet. Bitte erneut anmelden.“ | 30 Minuten ohne Aufruf, 8 Stunden um, oder Demo neu gestartet | Erneut anmelden |
+| „Abgemeldet. Die Abmeldung beim Identity Server ist nicht bestätigt …“ | Die Antwort zur Abmeldung war unbrauchbar, oder die Sitzung im BFF war schon weg | Alle Fenster dieses Browsers schließen |
+| Das erste Laden der Bestellungen dauert spürbar | Alle Dienste sind gerade erst gestartet, der Prozessor ist heiß | Vor dem Vortrag einmal anmelden und laden (Schritt 4). Rechner am Netzteil und kühl halten |
+
+**Fehler 429.** Das Gateway begrenzt nur `/bff/login`: rund 30 Aufrufe auf einmal, danach einer pro Sekunde. Es zählt
+getrennt nach Herkunft: eigene Seite oder Adresszeile, fremde Seite, ohne Angabe des Browsers. So kann eine fremde
+Seite im selben Browser die eigene Anmeldung nicht blockieren. Abgewiesene Aufrufe stehen im Log des Gateways, in
+Zeilen mit `login-limit`:
+
+```sh
+docker logs devcafe-demo-gateway-1
+```
+
+Kommen dort viele Zeilen, schließe andere Tabs. Das Gateway führt sonst absichtlich kein Zugriffslog, weil die
+Adressen Codes und Tokens enthalten.
+
+## Grenzen der Demo
+
+- Die [Library `token-handler`](../token-handler/README.md) ist **Version 0.x und nicht für den Produktiveinsatz
+  freigegeben**. Ihre [bekannten Grenzen](../token-handler/README.md#bekannte-grenzen): Sessions liegen nur im
+  Arbeitsspeicher, und die Library selbst begrenzt keine Anfragen (Rate Limiting). Die Begrenzung für `/bff/login`
+  kommt allein vom Gateway der Demo.
+- Der Identity Server der Demo schützt nicht gegen das Durchprobieren von Passwörtern.
+- Die Demo ist nur lokal erreichbar und nicht für den Betrieb gedacht.
 
 ## Diagnose der Prüfung
 
@@ -297,4 +379,6 @@ Docker Engine 29.10.2. Zwei Läufe mit [checks/measurement.sh](checks/measuremen
 
 - Images waren schon gebaut; gemessen mit `curl` statt Browser, Access Token mit 300 s Laufzeit.
 - Der erste Aufruf liegt **nur knapp unter 1 s**. Auf einem langsameren Rechner kann er die Grenze verfehlen.
-- **Nicht gemessen:** Laden mit Refresh (den gibt es noch nicht), Docker Desktop, macOS, Windows.
+- Diese Werte stammen von vor dem Einbau von Angular-Client und Refresh. [measurement.sh](checks/measurement.sh) prüft
+  inzwischen auch das Laden mit Refresh (höchstens 1 s); neue Werte stehen hier nicht.
+- **Nicht gemessen:** Docker Desktop, macOS, Windows.
