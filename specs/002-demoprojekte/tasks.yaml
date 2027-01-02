@@ -281,7 +281,7 @@ tasks:
     depends_on: [T-034, T-029]
     owns: ["demo/compose.yaml", "demo/images/**", "demo/gateway/**", "demo/keycloak/**", "demo/demo.sh", "demo/checks/**"]
     model_hint: sonnet
-    status: doing
+    status: done
     gate: "demo/checks/operations.sh"
     notes: >-
       Client in den Eingang aufnehmen, Testseite aus T-022 entfernen. CSP ohne unsafe-inline und unsafe-eval für Skripte, keine
