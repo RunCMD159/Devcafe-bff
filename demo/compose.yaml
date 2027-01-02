@@ -6,13 +6,16 @@
 #   DEMO_IDP_NETWORK            first three octets of the internal network between gateway and Keycloak
 name: devcafe-demo
 
-# Common restrictions (NFR-014): read-only, no privileges, no restart loop.
+# Common restrictions (NFR-014): read-only, no privileges, no restart loop, bounded container logs (flooding).
 x-hardening: &hardening
   user: "${DEMO_UID:-65534}:${DEMO_GID:-65534}"
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   restart: "no"
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
 
 # All three JVMs compile with C1 only. The start is limited by the processor (NFR-009): this halves the processor time
 # until readiness, and the demo has no load that would need the optimising compiler.

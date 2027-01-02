@@ -19,7 +19,7 @@ SCRIPT=$DEMO/demo.sh
 HELPER=$HERE/oidc.mjs
 NGINX=nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 IMAGES="devcafe-demo/keycloak:local devcafe-demo/gateway:local devcafe-demo/bff:local devcafe-demo/order-api:local devcafe-demo/certificate:local"
-EXPECTED=182 # Number of checks: a group that was aborted must not turn green.
+EXPECTED=186 # Number of checks: a group that was aborted must not turn green.
 ISSUER=https://login.example.com/realms/devcafe
 OIDC=$ISSUER/protocol/openid-connect
 REDIRECT_URI=https://app.example.com/bff/callback
@@ -375,6 +375,9 @@ hardening() {
       "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.Privileged}} {{.HostConfig.RestartPolicy.Name}}' "$c")" \
       "true [ALL] [] false no"
     assert_contains "NFR-014: $n: no-new-privileges" "$(docker inspect -f '{{.HostConfig.SecurityOpt}}' "$c")" "no-new-privileges"
+    assert_equal "NFR-014: $n: container log limited in size" \
+      "$(docker inspect -f '{{with .HostConfig.LogConfig}}{{.Type}} {{index .Config "max-size"}} {{index .Config "max-file"}}{{end}}' "$c")" \
+      "json-file 10m 3"
     assert_equal "NFR-014: $n: mounted files read-only" "$(docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{.RW}} {{end}}{{end}}' "$c" | grep -c true)" 0
     assert_equal "REQ-050: $n is healthy and never restarted" "$(docker inspect -f '{{.State.Health.Status}} {{.RestartCount}}' "$c")" "healthy 0"
     m=$(docker inspect -f '{{.HostConfig.Memory}}' "$c")
